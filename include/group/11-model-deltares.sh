@@ -585,8 +585,9 @@ prepend-path LIBRARY_PATH $prefix/${dirinstall["$group-$index"]}/lib
 "
 
 # Variant avec MPI
+index_base=3
 index=4
-declare_variant "$group" $index 3
+declare_variant "$group" $index $index_base
 options["$group-$index"]="+mpi"
 constraints["$group-$index"]='mpilib != none' # MPI-only
 details["$group-$index"]="(parallel version)"
@@ -594,6 +595,7 @@ dependencies["$group-$index"]="mipch zlib==1.2.11 hdf5==1.14.6+mpi netcdf==4.9.3
 dirinstall["$group-$index"]="${name["$group-$index"]}/__MPI_LIB__/__COMPILO__/${version["$group-$index"]}"
 args["$group-$index"]="--with-mpi NETCDF_CFLAGS=\"-I$prefix/netcdf/hdf5.146/__MPI_LIB__/__COMPILO__/c/4.9.3/include\" NETCDF_FORTRAN_CFLAGS=\"-I$prefix/netcdf/hdf5.146/__MPI_LIB__/__COMPILO__/fortran/4.5.3/include\" NETCDF_LIBS=\"-L$prefix/netcdf/hdf5.146/__MPI_LIB__/__COMPILO__/c/4.9.3/lib -lnetcdf\" NETCDF_FORTRAN_LIBS=\"-L$prefix/netcdf/hdf5.146/__MPI_LIB__/__COMPILO__/fortran/4.5.3/lib\""
 dirmodule["$group-$index"]="${name["$group-$index"]}/__MPI_LIB__/__COMPILO__"
+update_modulefile "$group" $index $index_base
 
 # SWASH-Sequential
 index=5
@@ -676,8 +678,9 @@ prepend-path PATH $prefix/${dirinstall["$group-$index"]}/bin
 "
 
 # Variant avec MPI
+index_base=5
 index=6
-declare_variant "$group" $index 5
+declare_variant "$group" $index $index_base
 options["$group-$index"]="+mpi"
 constraints["$group-$index"]='mpilib != none' # MPI-only
 details["$group-$index"]="(parallel)"
@@ -733,4 +736,5 @@ RM = rm -f
 swch = -unix
 "
 dirmodule["$group-$index"]="${name["$group-$index"]}/__MPI_LIB__/__COMPILO__"
+update_modulefile "$group" $index $index_base
 

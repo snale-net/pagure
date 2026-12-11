@@ -51,7 +51,7 @@ builder["$group-$index"]="singularity"
 dependencies["$group-$index"]="seccomp==2.6.0"
 dirinstall["$group-$index"]="${name["$group-$index"]}/__COMPILO__/${version["$group-$index"]}"
 args["$group-$index"]="--without-suid"
-dirmodule["$group-$index"]="${name["$group-$index"]}/__COMPILO__"
+dirmodule["$group-$index"]="${name["$group-$index"]}"
 modulefilename["$group-$index"]="${version["$group-$index"]}"
 modulefile["$group-$index"]="#%Module1.0
 proc ModulesHelp { } {

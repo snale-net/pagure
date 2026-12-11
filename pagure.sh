@@ -255,14 +255,14 @@ declare_variant() {
     builder["$key"]="${builder[$original]:-}"
     dependencies["$key"]="${dependencies[$original]:-}"
     configfilename["$key"]="${configfilename[$original]:-}"
-
-    # Informations spécifiques à la variante
+   
     options["$key"]="${options[$original]:-}"
     constraints["$key"]="${constraints[$original]:-}"
 
-    # Répertoires par défaut : à adapter selon tes règles
+    # Module file
     dirinstall["$key"]="${dirinstall[$original]}"
     dirmodule["$key"]="${dirmodule[$original]}"
+    modulefile["$key"]="${modulefile[$original]}"
     modulefilename["$key"]="${modulefilename[$original]}"
 
     # Arguments de compilation
@@ -296,6 +296,24 @@ declare_variant() {
 
      [[ -v "configfile[$original-openmpi]" ]] &&
         configfile["$key-openmpi"]="${configfile["$original-openmpi"]}"
+}
+
+update_modulefile() {
+    local group="$1"
+    local index="$2"
+    local original_index="$3"   
+
+    local key="$group-$index"
+    local original="$group-$original_index"
+
+    # Vérification de l'existence du paquet original
+    if [[ -z "${dirinstall["$original"]:-}" ]]; then
+        log fail "Erreur : paquet original '$original' introuvable" >&2
+        leave 1
+    fi
+
+    modulefile["$key"]="${modulefile["$original"]//${dirinstall["$original"]}/${dirinstall["$key"]}}"
+
 }
 
 # Create a build index
@@ -384,6 +402,11 @@ get_package_key() {
             ver="${spec#*==}"
             base_ver="${ver%%+*}"
 
+             # Exclude MPI variants when mpilib is none
+            if [[ "$mpilib" == "none" && "$ver" == *"+mpi"* ]]; then
+                continue
+            fi
+
             if [[ "$base_ver" == "$q_ver" ]]; then
                 echo "${map_pkg_key[$spec]}"
                 return 0
@@ -407,6 +430,11 @@ get_package_key() {
             ver="${spec#*==}"
             base_ver="${ver%%+*}"
             opts="${ver#"$base_ver"}"
+
+            # Exclude MPI variants when mpilib is none
+            if [[ "$mpilib" == "none" && "$ver" == *"+mpi"* ]]; then
+                continue
+            fi
 
             # Match options exactly
             [[ "${opts#+}" == "$q_opts" ]] || continue
@@ -442,6 +470,11 @@ get_package_key() {
         ver="${spec#*==}"
         base_ver="${ver%%+*}"
         opts="${ver#"$base_ver"}"
+
+        # Exclude MPI variants when mpilib is none
+        if [[ "$mpilib" == "none" && "$opts" == *"+mpi"* ]]; then
+            continue
+        fi
 
         # Count options (+hdf5+mpi = 2 options)
         opts_count=0
@@ -677,9 +710,9 @@ package="${positional[1]}"
     log fail "Error: no action specified"
     #echo "Usage: $0 [options] <action> [package]"
     leave 1
-elif [[ "$action" != "install" ]]; then
-    log fail "Only install action is available yet"
-    #echo "Usage: $0 [options] install [package]"
+elif [[ "$action" != "install" && "$action" != "remove" ]]; then
+    log fail "Unsupported action: '$action'. Use 'install' or 'remove'"
+    # echo "Usage: $0 [options] <action> [package]"
     leave 1
 fi
 
@@ -1125,6 +1158,68 @@ else
 fi
 
 log raw "......................"
+
+if [[ "$action" == "remove" ]]; then
+
+    # 3. Récupérer l'index du package
+    index=$pkg_key
+ 
+	while true; do
+        read -r -p "Are you sure to remove ${name[$index]} ${version[$index]} ${options[$index]} ${details[$index]}? (y/n) " yn
+
+        case "$yn" in
+            [Yy]*)
+                break
+                ;;
+            [Nn]*)
+                log info "Operation was cancelled"
+                leave 0
+                ;;
+            *)
+                echo "Please answer yes or no."
+                ;;
+        esac
+    done
+
+    # On replace avec les valeurs dynamiques 
+    dirinstall["$index"]=${dirinstall["$index"]//__COMPILO__/$compilo}
+    dirinstall["$index"]=${dirinstall["$index"]//__MPI_LIB__/$mpilib}
+    dirinstall["$index"]=${dirinstall["$index"]//__PYTHON_VERSION__/$pythonVersion}
+    dirinstall["$index"]=${dirinstall["$index"]//__PYTHON_INTERPRETER__/$pythonInterpreter}
+    dirinstall["$index"]=${dirinstall["$index"]//__PYTHON_LIB__/$pythonlib}
+
+    dirmodule["$index"]=${dirmodule["$index"]//__COMPILO__/$compilo}
+    dirmodule["$index"]=${dirmodule["$index"]//__MPI_LIB__/$mpilib}
+    dirmodule["$index"]=${dirmodule["$index"]//__PYTHON_VERSION__/$pythonVersion}
+    dirmodule["$index"]=${dirmodule["$index"]//__PYTHON_INTERPRETER__/$pythonInterpreter}
+    dirmodule["$index"]=${dirmodule["$index"]//__PYTHON_LIB__/$pythonlib}    
+
+    # 4. Vérifier et supprimer le répertoire d'installation
+    if [[ -n "${dirinstall[$index]}" ]]; then
+        install_dir="$prefix/${dirinstall[$index]}"
+
+        log debug "Removing directory '$install_dir'"
+        rm -rf -- "$install_dir" || {
+            log fail "Unable to remove directory '$install_dir'"
+            leave 1
+        }
+    fi
+
+    # 5. Supprimer le fichier module s'il existe
+    module_file="$moduleDir/${dirmodule[$index]}/${modulefilename[$index]}"
+
+    if [[ -f "$module_file" ]]; then
+        log debug "Removing module file '$module_file'"
+        rm -f -- "$module_file" || {
+            log fail "Unable to remove module file '$module_file'"
+            leave 1
+        }
+    fi
+
+    log info "Package '${name["$index"]} ${version["$index"]} ${options["$index"]}' successfully removed."
+    leave 0
+
+fi
 
 log info "Resolving dependencies..."
 

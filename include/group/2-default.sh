@@ -145,14 +145,16 @@ prepend-path BLAS $prefix/${dirinstall["$group-$index"]}
 "
 
 # Variant avec python
+index_base=6
 index=7
-declare_variant "$group" $index 6
+declare_variant "$group" $index $index_base
 options["$group-$index"]="+python"
 details["$group-$index"]="(static & dynamic lib with python)"
 dependencies["$group-$index"]="cmake==3.31.8 python"
 dirinstall["$group-$index"]="${name["$group-$index"]}/__PYTHON_LIB__/__COMPILO__/${version["$group-$index"]}"
 dirmodule["$group-$index"]="${name["$group-$index"]}/__PYTHON_LIB__/__COMPILO__"
 modulefilename["$group-$index"]="${version["$group-$index"]}-python"
+update_modulefile "$group" $index $index_base
 
 #Lapack & Blas 3.8.0 Dynamic lib
 index=8

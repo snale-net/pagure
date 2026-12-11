@@ -125,8 +125,9 @@ prepend-path HDF5_DIR $prefix/${dirinstall["$group-$index"]}/
 "
 
 # Variant avec mpi
+index_base=3
 index=4
-declare_variant "$group" $index 3
+declare_variant "$group" $index $index_base
 options["$group-$index"]="+mpi"
 constraints["$group-$index"]='mpilib != none' # MPI-only
 details["$group-$index"]="(with parallel I/O)"
@@ -134,6 +135,7 @@ dependencies["$group-$index"]="__MPI_DEP__ cmake==3.31.8 zlib==1.2.11"
 dirinstall["$group-$index"]="${name["$group-$index"]}/__MPI_LIB__/__COMPILO__/${version["$group-$index"]}"
 args["$group-$index"]="-DHDF5_ENABLE_PARALLEL=ON -DHDF5_BUILD_FORTRAN=ON"
 dirmodule["$group-$index"]="${name["$group-$index"]}/__MPI_LIB__/__COMPILO__"
+update_modulefile "$group" $index $index_base
 
 # Netcdf-C 4.9.3
 index=5
@@ -175,15 +177,16 @@ prepend-path INCLUDE $prefix/${dirinstall["$group-$index"]}/include
 prepend-path CPATH $prefix/${dirinstall["$group-$index"]}/include"
 
 # Variant avec mpi
+index_base=5
 index=6
-declare_variant "$group" $index 5
+declare_variant "$group" $index $index_base
 options["$group-$index"]="+hdf5+mpi"
 constraints["$group-$index"]='mpilib != none' # MPI-only
-dependencies["$group-$index"]="__MPI_DEP__ zlib==1.2.11 hdf5==1.14.6+mpi parallel-netcdf==1.13.0"
+dependencies["$group-$index"]="__MPI_DEP__ zlib==1.2.11 hdf5==1.14.6+mpi parallel-netcdf==1.15.1"
 dirinstall["$group-$index"]="${name["$group-$index"]}/hdf5.146/__MPI_LIB__/__COMPILO__/c/${version["$group-$index"]}"
 args["$group-$index"]="--enable-pnetcdf CFLAGS=-I$prefix/hdf5/__MPI_LIB__/__COMPILO__/1.14.6/include CXXFLAGS=-I$prefix/hdf5/__MPI_LIB__/__COMPILO__/1.14.6/include FCFLAGS=-I$prefix/hdf5/__MPI_LIB__/__COMPILO__/1.14.6/include LDFLAGS=-L$prefix/hdf5/__MPI_LIB__/__COMPILO__/1.14.6/lib"
 dirmodule["$group-$index"]="${name["$group-$index"]}-c/hdf5.146/__MPI_LIB__/__COMPILO__"
-modulefilename["$group-$index"]="${version["$group-$index"]}"
+update_modulefile "$group" $index $index_base
 
 # Netcdf-Fortran 4.5.3
 index=7
@@ -225,15 +228,16 @@ prepend-path INCLUDE $prefix/${dirinstall["$group-$index"]}/include
 prepend-path CPATH $prefix/${dirinstall["$group-$index"]}/include"
 
 # Variant avec mpi
+index_base=7
 index=8
-declare_variant "$group" $index 7
+declare_variant "$group" $index $index_base
 options["$group-$index"]="+fortran+hdf5+mpi"
 constraints["$group-$index"]='mpilib != none' # MPI-only
-dependencies["$group-$index"]="__MPI_DEP__ zlib==1.2.11 hdf5==1.14.6+mpi parallel-netcdf==1.13.0 netcdf==4.9.3+hdf5+mpi"
+dependencies["$group-$index"]="__MPI_DEP__ zlib==1.2.11 hdf5==1.14.6+mpi parallel-netcdf==1.15.1 netcdf==4.9.3+hdf5+mpi"
 dirinstall["$group-$index"]="${name["$group-$index"]}/hdf5.146/__MPI_LIB__/__COMPILO__/fortran/${version["$group-$index"]}"
 args["$group-$index"]="LDFLAGS=\"-L$prefix/netcdf/hdf5.146/__MPI_LIB__/__COMPILO__/c/4.9.3/lib\""
 dirmodule["$group-$index"]="${name["$group-$index"]}-fortran/hdf5.146/__MPI_LIB__/__COMPILO__"
-
+update_modulefile "$group" $index $index_base
 
 #------------------------------------------------------------------
 # NetCDF C 4.4.1.1
@@ -599,6 +603,44 @@ prepend-path C_INCLUDE_PATH $prefix/${dirinstall["$group-$index"]}/include
 prepend-path INCLUDE $prefix/${dirinstall["$group-$index"]}/include 
 prepend-path CPATH $prefix/${dirinstall["$group-$index"]}/include 
 prepend-path HDF5_DIR $prefix/${dirinstall["$group-$index"]}/
+"
+
+# Parallel-netcdf 1.15.1
+index=19
+name["$group-$index"]=parallel-netcdf
+version["$group-$index"]=1.15.1
+constraints["$group-$index"]='mpilib != none' # MPI-only
+details["$group-$index"]=""
+url["$group-$index"]=https://parallel-netcdf.github.io/Release/pnetcdf-1.15.1.tar.gz
+filename["$group-$index"]=pnetcdf-1.15.1.tar.gz
+dirname["$group-$index"]=pnetcdf-1.15.1
+builder["$group-$index"]="configure"
+dependencies["$group-$index"]="__MPI_DEP__"
+dirinstall["$group-$index"]="${name["$group-$index"]}/__MPI_LIB__/__COMPILO__/${version["$group-$index"]}"
+args["$group-$index"]=""
+dirmodule["$group-$index"]="${name["$group-$index"]}/__MPI_LIB__/__COMPILO__"
+modulefilename["$group-$index"]="${version["$group-$index"]}"
+modulefile["$group-$index"]="#%Module1.0
+proc ModulesHelp { } {
+global dotversion
+ 
+puts stderr \"\t$(tr '[:lower:]' '[:upper:]' <<< ${name["$group-$index"]:0:1})${name["$group-$index"]:1} ${version["$group-$index"]}\"
+}
+ 
+module-whatis \"$(tr '[:lower:]' '[:upper:]' <<< ${name["$group-$index"]:0:1})${name["$group-$index"]:1} ${version["$group-$index"]}\"
+
+# Dependencies
+module load dependencies_modules
+
+# Variables
+prepend-path PATH $prefix/${dirinstall["$group-$index"]}/bin
+prepend-path LD_LIBRARY_PATH $prefix/${dirinstall["$group-$index"]}/lib
+prepend-path LIBRARY_PATH $prefix/${dirinstall["$group-$index"]}/lib
+prepend-path PKG_CONFIG_PATH $prefix/${dirinstall["$group-$index"]}/lib/pkgconfig
+prepend-path MANPATH $prefix/${dirinstall["$group-$index"]}/man
+prepend-path C_INCLUDE_PATH $prefix/${dirinstall["$group-$index"]}/include
+prepend-path INCLUDE $prefix/${dirinstall["$group-$index"]}/include 
+prepend-path CPATH $prefix/${dirinstall["$group-$index"]}/include 
 "
 
 

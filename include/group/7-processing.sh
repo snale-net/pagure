@@ -1045,13 +1045,15 @@ prepend-path CMAKE_MODULE_PATH $prefix/${dirinstall["$group-$index"]}/lib/cmake
 "
 
 # Variant avec MPI
+index_base=24
 index=25
-declare_variant "$group" $index 24
+declare_variant "$group" $index $index_base
 options["$group-$index"]="+python+mpi"
 constraints["$group-$index"]='pythonInterpreter != none && mpilib != none'
 dependencies["$group-$index"]="__MPI_DEP__ python"
 dirinstall["$group-$index"]="${name["$group-$index"]}/__MPI_LIB__/__PYTHON_LIB__/__COMPILO__/${version["$group-$index"]}"	
 dirmodule["$group-$index"]="${name["$group-$index"]}/__MPI_LIB__/__PYTHON_LIB__/__COMPILO__"
+update_modulefile "$group" $index $index_base
 
 # Boost 1.90.0
 index=26
@@ -1091,23 +1093,27 @@ prepend-path BOOST_DIR $prefix/${dirinstall["$group-$index"]}
 "
 
 # Variant avec python
+index_base=26
 index=27
-declare_variant "$group" $index 26
+declare_variant "$group" $index $index_base
 constraints["$group-$index"]='pythonInterpreter != none'
 args["$group-$index-intel"]="--toolset=intel --with-python=__PYTHON_INTERPRETER__"
 args["$group-$index"]="--with-python=__PYTHON_INTERPRETER__"
 dependencies["$group-$index"]="python"    
 dirinstall["$group-$index"]="${name["$group-$index"]}/__PYTHON_LIB__/__COMPILO__/${version["$group-$index"]}"   
 dirmodule["$group-$index"]="${name["$group-$index"]}/__PYTHON_LIB__/__COMPILO__"
+update_modulefile "$group" $index $index_base
 
 # Variant avec python + MPI
+index_base=26
 index=28
-declare_variant "$group" $index 26
+declare_variant "$group" $index $index_base
 options["$group-$index"]="+python+mpi"
 constraints["$group-$index"]='pythonInterpreter != none && mpilib != none'
 dependencies["$group-$index"]="__MPI_DEP__ python"
 dirinstall["$group-$index"]="${name["$group-$index"]}/__MPI_LIB__/__PYTHON_LIB__/__COMPILO__/${version["$group-$index"]}"	
 dirmodule["$group-$index"]="${name["$group-$index"]}/__MPI_LIB__/__PYTHON_LIB__/__COMPILO__"
+update_modulefile "$group" $index $index_base
 
 # Cgal 5.5.2
 index=29
