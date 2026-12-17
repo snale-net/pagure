@@ -14,16 +14,13 @@ groupname[$group]="Common librairies"
 index=1
 name["$group-$index"]=scalapack
 version["$group-$index"]=2.1.0
-options["$group-$index"]="+mpi"
-#if [[ $compiler == "intel" ]]; then
-#	details["$group-$index"]="(requires Intel MKL)"
-#fi
+options["$group-$index"]=""
 details["$group-$index"]=""
 url["$group-$index"]="https://github.com/Reference-ScaLAPACK/scalapack/archive/v2.1.0.tar.gz -O scalapack-2.1.0.tar.gz"
 filename["$group-$index"]=scalapack-2.1.0.tar.gz
 dirname["$group-$index"]=scalapack-2.1.0
 builder["$group-$index"]="cmake"
-dependencies["$group-$index"]="__MPI_MODULE__ cmake/3.31.8 lapack-blas/__COMPILO__/3.9.1"
+dependencies["$group-$index"]="__MPI_DEP__ cmake==3.31.8 lapack-blas==3.9.1"
 dirinstall["$group-$index"]="${name["$group-$index"]}/__MPI_LIB__/__COMPILO__/${version["$group-$index"]}"
 patch_01["$group-$index"]="--- CMakeLists_original.txt	2019-11-26 21:37:04.000000000 +0100
 +++ CMakeLists.txt	2021-03-07 17:10:22.775977865 +0100
@@ -44,6 +41,7 @@ patch_01["$group-$index"]="--- CMakeLists_original.txt	2019-11-26 21:37:04.00000
 patchfile_01["$group-$index"]="CMakeLists.txt"
 args["$group-$index"]="-DCMAKE_BUILD_TYPE=RELEASE -DBUILD_SHARED_LIBS=ON -DLAPACK_LIBRARIES=$prefix/lapack-blas/__COMPILO__/3.9.1/lib/liblapack.so -DBLAS_LIBRARIES=$prefix/lapack-blas/__COMPILO__/3.9.1/lib/libblas.so"
 dirmodule["$group-$index"]="${name["$group-$index"]}/__MPI_LIB__/__COMPILO__"
+modulefilename["$group-$index"]="${version["$group-$index"]}"
 modulefile["$group-$index"]="#%Module1.0
 proc ModulesHelp { } {
 global dotversion
@@ -65,7 +63,7 @@ prepend-path LIBRARY_PATH $prefix/${dirinstall["$group-$index"]}/lib
 index=2
 name["$group-$index"]=zlib
 version["$group-$index"]=1.2.11
-details["$group-$index"]="(needed by HDF5)"
+details["$group-$index"]=""
 url["$group-$index"]="https://github.com/madler/zlib/archive/refs/tags/v1.2.11.tar.gz -O zlib-1.2.11.tar.gz"
 filename["$group-$index"]=zlib-1.2.11.tar.gz
 dirname["$group-$index"]=zlib-1.2.11
@@ -74,6 +72,7 @@ builder["$group-$index"]="configure"
 dirinstall["$group-$index"]="${name["$group-$index"]}/__COMPILO__/${version["$group-$index"]}"
 args["$group-$index"]=""
 dirmodule["$group-$index"]="${name["$group-$index"]}/__COMPILO__"
+modulefilename["$group-$index"]="${version["$group-$index"]}"
 modulefile["$group-$index"]="#%Module1.0                                                                                                                                                                                                                                 
 proc ModulesHelp { } {                                                                                                                                                                                                                      
 global dotversion
@@ -105,6 +104,7 @@ builder["$group-$index"]="configure"
 dirinstall["$group-$index"]="${name["$group-$index"]}/__COMPILO__/${version["$group-$index"]}"
 args["$group-$index"]=""
 dirmodule["$group-$index"]="${name["$group-$index"]}/__COMPILO__"
+modulefilename["$group-$index"]="${version["$group-$index"]}"
 modulefile["$group-$index"]="#%Module1.0                                                                                                                                                                                                                                 
 proc ModulesHelp { } {                                                                                                                                                                                                                      
 global dotversion
@@ -137,6 +137,7 @@ builder["$group-$index"]="configure"
 dirinstall["$group-$index"]="${name["$group-$index"]}/__COMPILO__/${version["$group-$index"]}"
 args["$group-$index"]=""
 dirmodule["$group-$index"]="${name["$group-$index"]}/__COMPILO__"
+modulefilename["$group-$index"]="${version["$group-$index"]}"
 modulefile["$group-$index"]="#%Module1.0                                                                                                                                                                                                                                 
 proc ModulesHelp { } {                                                                                                                                                                                                                      
 global dotversion
@@ -160,16 +161,17 @@ prepend-path MANPATH $prefix/${dirinstall["$group-$index"]}/share/man
 index=5
 name["$group-$index"]=jasper
 version["$group-$index"]=2.0.26
-constraints["$group-$index"]='[ "$pythonInterpreter" != "none" ]'
+constraints["$group-$index"]='pythonInterpreter != none'
 details["$group-$index"]="(needed by Eccodes)"
 url["$group-$index"]="https://github.com/jasper-software/jasper/archive/version-2.0.26.tar.gz -O jasper-2.0.26.tar.gz"
 filename["$group-$index"]=jasper-2.0.26.tar.gz
 dirname["$group-$index"]=jasper-version-2.0.26
 builder["$group-$index"]="cmake"
-dependencies["$group-$index"]="cmake/3.31.8 python/__COMPILO__/__PYTHON_VERSION__ python-modules/__COMPILO__/__PYTHON_VERSION__"
+dependencies["$group-$index"]="cmake==3.31.8 python"
 dirinstall["$group-$index"]="${name["$group-$index"]}/__COMPILO__/${version["$group-$index"]}"
 args["$group-$index"]=""
 dirmodule["$group-$index"]="${name["$group-$index"]}/__COMPILO__"
+modulefilename["$group-$index"]="${version["$group-$index"]}"
 modulefile["$group-$index"]="#%Module1.0                                                                                                                                                                                                                                 
 proc ModulesHelp { } {                                                                                                                                                                                                                      
 global dotversion
@@ -192,7 +194,6 @@ prepend-path CPATH $prefix/${dirinstall["$group-$index"]}/include
 prepend-path MANPATH $prefix/${dirinstall["$group-$index"]}/share/man
 "
 
-
 # sqlite 3.36.0
 index=6
 name["$group-$index"]=sqlite
@@ -206,6 +207,7 @@ dependencies["$group-$index"]=""
 dirinstall["$group-$index"]="${name["$group-$index"]}/__COMPILO__/${version["$group-$index"]}"
 args["$group-$index"]=""
 dirmodule["$group-$index"]="${name["$group-$index"]}/__COMPILO__"
+modulefilename["$group-$index"]="${version["$group-$index"]}"
 modulefile["$group-$index"]="#%Module1.0                                                                                                                                                                                                                                 
 proc ModulesHelp { } {                                                                                                                                                                                                                      
 global dotversion

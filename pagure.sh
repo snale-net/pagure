@@ -231,11 +231,96 @@ humanize_condition() {
     echo "$dsl"
 }
 
+declare_variant() {
+    local group="$1"
+    local index="$2"
+    local original_index="$3"   
+
+    local key="$group-$index"
+    local original="$group-$original_index"
+
+    # Vérification de l'existence du paquet original
+    if [[ -z "${name[$original]:-}" ]]; then
+        echo "Erreur : paquet original '$original' introuvable" >&2
+        return 1
+    fi
+
+    # Copie des informations communes
+    name["$key"]="${name[$original]}"
+    version["$key"]="${version[$original]}"
+    details["$key"]="${details[$original]:-}"
+    url["$key"]="${url[$original]:-}"
+    filename["$key"]="${filename[$original]:-}"
+    dirname["$key"]="${dirname[$original]:-}"
+    builder["$key"]="${builder[$original]:-}"
+    dependencies["$key"]="${dependencies[$original]:-}"
+    configfilename["$key"]="${configfilename[$original]:-}"
+   
+    options["$key"]="${options[$original]:-}"
+    constraints["$key"]="${constraints[$original]:-}"
+
+    # Module file
+    dirinstall["$key"]="${dirinstall[$original]}"
+    dirmodule["$key"]="${dirmodule[$original]}"
+    modulefile["$key"]="${modulefile[$original]}"
+    modulefilename["$key"]="${modulefilename[$original]}"
+
+    # Arguments de compilation
+    [[ -v "args[$original]" ]] &&
+        args["$key"]="${args["$original"]}"
+
+    [[ -v "args[$original-intel]" ]] &&
+        args["$key-intel"]="${args["$original-intel"]}"
+
+    [[ -v "args[$original-intelmpi]" ]] &&
+        args["$key-intelmpi"]="${args["$original-intelmpi"]}"
+
+     [[ -v "args[$original-mpich]" ]] &&
+        args["$key-mpich"]="${args["$original-mpich"]}"
+
+     [[ -v "args[$original-openmpi]" ]] &&
+        args["$key-openmpi"]="${args["$original-openmpi"]}"
+
+    # Copie des configurations
+    [[ -v "configfile[$original]" ]] &&
+        configfile["$key"]="${configfile["$original"]}"
+
+    [[ -v "configfile[$original-intel]" ]] &&
+        configfile["$key-intel"]="${configfile["$original-intel"]}"
+
+    [[ -v "configfile[$original-intelmpi]" ]] &&
+        configfile["$key-intelmpi"]="${configfile["$original-intelmpi"]}"
+
+     [[ -v "configfile[$original-mpich]" ]] &&
+        configfile["$key-mpich"]="${configfile["$original-mpich"]}"
+
+     [[ -v "configfile[$original-openmpi]" ]] &&
+        configfile["$key-openmpi"]="${configfile["$original-openmpi"]}"
+}
+
+update_modulefile() {
+    local group="$1"
+    local index="$2"
+    local original_index="$3"   
+
+    local key="$group-$index"
+    local original="$group-$original_index"
+
+    # Vérification de l'existence du paquet original
+    if [[ -z "${dirinstall["$original"]:-}" ]]; then
+        log fail "Erreur : paquet original '$original' introuvable" >&2
+        leave 1
+    fi
+
+    modulefile["$key"]="${modulefile["$original"]//${dirinstall["$original"]}/${dirinstall["$key"]}}"
+
+}
+
 # Create a build index
 build_index() {
     local key
     for key in "${!name[@]}"; do
-        pkg_key["${name[$key]}==${version[$key]}${options[$key]}"]="$key"
+        map_pkg_key["${name[$key]}==${version[$key]}${options[$key]}"]="$key"
     done
 }
 
@@ -251,7 +336,7 @@ package_exists() {
 
     # if query has no version part → match by name only
     if [[ "$query" != *"=="* ]]; then
-        for spec in "${!pkg_key[@]}"; do
+        for spec in "${!map_pkg_key[@]}"; do
             spec=$(echo "$spec" | xargs)
             [[ "${spec%%==*}" == "$q_name" ]] && return 0
         done
@@ -262,7 +347,7 @@ package_exists() {
     q_ver="${q_ver%%+*}"
 
     # scan all packages
-    for spec in "${!pkg_key[@]}"; do
+    for spec in "${!map_pkg_key[@]}"; do
         spec=$(echo "$spec" | xargs)
 
         local name="${spec%%==*}"
@@ -277,64 +362,204 @@ package_exists() {
     return 1
 }
 
-get_package_keys() {
-     local query="$1"
+get_package_key() {
+    local query="$1"
     query=$(echo "$query" | xargs)
 
-    local spec found=0
+    local q_name="${query%%==*}"
+    local q_ver=""
+    local q_opts=""
+    local spec name ver base_ver opts
+    local best_ver=""
+    local best_key=""
 
-    # only support name==version query
-    if [[ "$query" != *"=="* ]]; then
+    # Query with version
+    if [[ "$query" == *"=="* ]]; then
+        q_ver="${query#*==}"
+
+        # Exact match first, including options
+        for spec in "${!map_pkg_key[@]}"; do
+            spec=$(echo "$spec" | xargs)
+
+            if [[ "$spec" == "$query" ]]; then
+                echo "${map_pkg_key[$spec]}"
+                return 0
+            fi
+        done
+
+        # Options specified: no approximate match
+        if [[ "$q_ver" == *"+"* ]]; then
+            return 1
+        fi
+
+        # Match numerical version, ignoring options
+        for spec in "${!map_pkg_key[@]}"; do
+            spec=$(echo "$spec" | xargs)
+
+            name="${spec%%==*}"
+            [[ "$name" == "$q_name" ]] || continue
+
+            ver="${spec#*==}"
+            base_ver="${ver%%+*}"
+
+             # Exclude MPI variants when mpilib is none
+            if [[ "$mpilib" == "none" && "$ver" == *"+mpi"* ]]; then
+                continue
+            fi
+
+            if [[ "$base_ver" == "$q_ver" ]]; then
+                echo "${map_pkg_key[$spec]}"
+                return 0
+            fi
+        done
+
         return 1
     fi
 
-    local q_name="${query%%==*}"
-    local q_ver="${query#*==}"
-    q_ver="${q_ver%%+*}"   # ignore options in query
+    # Query with options but without version: netcdf+hdf5+mpi
+    if [[ "$query" == *"+"* ]]; then
+        q_name="${query%%+*}"
+        q_opts="${query#*+}"
 
-    for spec in "${!pkg_key[@]}"; do
+        for spec in "${!map_pkg_key[@]}"; do
+            spec=$(echo "$spec" | xargs)
+
+            name="${spec%%==*}"
+            [[ "$name" == "$q_name" ]] || continue
+
+            ver="${spec#*==}"
+            base_ver="${ver%%+*}"
+            opts="${ver#"$base_ver"}"
+
+            # Exclude MPI variants when mpilib is none
+            if [[ "$mpilib" == "none" && "$ver" == *"+mpi"* ]]; then
+                continue
+            fi
+
+            # Match options exactly
+            [[ "${opts#+}" == "$q_opts" ]] || continue
+
+            # Keep the latest numerical version
+            if [[ -z "$best_ver" ]] || \
+               [[ "$base_ver" != "$best_ver" && \
+                  "$(printf '%s\n' "$best_ver" "$base_ver" | sort -V | tail -n 1)" == "$base_ver" ]]; then
+                best_ver="$base_ver"
+                best_key="${map_pkg_key[$spec]}"
+            fi
+        done
+
+        if [[ -n "$best_key" ]]; then
+            echo "$best_key"
+            return 0
+        fi
+
+        return 1
+    fi
+
+    # Query with name only: select highest version,
+    # then prefer the variant with the fewest options
+    local best_opts_count=0
+    local opts_count
+
+    for spec in "${!map_pkg_key[@]}"; do
         spec=$(echo "$spec" | xargs)
 
-        local name="${spec%%==*}"
-        local ver="${spec#*==}"
-        ver="${ver%%+*}"   # ignore options in stored spec
+        name="${spec%%==*}"
+        [[ "$name" == "$q_name" ]] || continue
 
-        if [[ "$name" == "$q_name" && "$ver" == "$q_ver" ]]; then
-            echo "${pkg_key[$spec]}"
-            found=1
+        ver="${spec#*==}"
+        base_ver="${ver%%+*}"
+        opts="${ver#"$base_ver"}"
+
+        # Exclude MPI variants when mpilib is none
+        if [[ "$mpilib" == "none" && "$opts" == *"+mpi"* ]]; then
+            continue
+        fi
+
+        # Count options (+hdf5+mpi = 2 options)
+        opts_count=0
+        if [[ -n "$opts" ]]; then
+            opts_count=$(awk -F '+' '{print NF-1}' <<< "$opts")
+        fi
+
+        if [[ -z "$best_key" ]] || \
+           [[ "$(printf '%s\n' "$best_ver" "$base_ver" | sort -V | tail -n 1)" == "$base_ver" && \
+              "$base_ver" != "$best_ver" ]] || \
+           [[ "$base_ver" == "$best_ver" && "$opts_count" -lt "$best_opts_count" ]]; then
+            best_ver="$base_ver"
+            best_opts_count="$opts_count"
+            best_key="${map_pkg_key[$spec]}"
         fi
     done
 
-    (( found ))
+    if [[ -n "$best_key" ]]; then
+        echo "$best_key"
+        return 0
+    fi
+
+    return 1
 }
 
-get_keys() {
-    local list="$1"
-    local item
-    local found=0
+get_group_dependencies() {
+    local group="$1"
+    local dependency key
 
+    for dependency in "${initial_deps[@]}"; do
+        key=$(get_package_key "$dependency") || continue
 
-    IFS=',' read -ra items <<< "$list"
-    
-    # To Debug, print all key => value
-    #for key in "${!pkg_key[@]}"; do
-    #	echo "$key => ${pkg_key[$key]}"
-    #done  
-
-    local -a keys=()
-    for item in "${items[@]}"; do
-	# Trim leading/trailing whitespace
-        item="${item#"${item%%[![:space:]]*}"}"
-        item="${item%"${item##*[![:space:]]}"}"
-        if [[ -n "${pkg_key[$item]}" ]]; then
-            keys+=("${pkg_key[$item]}")
-            found=1
+        if [[ "$key" == "$group-"* ]]; then
+            printf '%s' "$key"
+            return 0
         fi
     done
 
-    printf '%s\n' "${keys[@]}"
+    return 1
+}
 
-    (( found ))
+get_dependencies_recursive() {
+    local pkg_key="$1"
+    local dep
+    local key
+    local result
+    local -a dep_keys=()
+
+    [[ -z "$pkg_key" ]] && return 0
+
+    [[ -n "${visited_packages[$pkg_key]+x}" ]] && return 0
+    visited_packages["$pkg_key"]=1
+
+    for dep in ${dependencies[$pkg_key]}; do
+        dep=${dep//__MPI_DEP__/$mpidep}
+
+        [[ -z "$dep" ]] && continue       
+
+        result=$(get_package_key "$dep") || {
+            log fail  "Unable to find dependency: $dep"
+            return 1
+        }
+
+        [[ -z "$result" ]] && {
+            log fail "Unable to find dependency: $dep" >&2
+            return 1
+        }
+
+        mapfile -t dep_keys <<< "$result"
+
+        for key in "${dep_keys[@]}"; do
+            [[ -z "$key" ]] && continue 
+          
+            # On construit les dépendances pour modules            
+            dependencies_module["$pkg_key"]+="${dirmodule[$key]}/${modulefilename[$key]} "          
+
+            get_dependencies_recursive "$key" || return 1
+        done
+    done
+
+    # Add package AFTER its dependencies
+    if [[ -z "${seen_libs[$pkg_key]+x}" ]]; then
+        seen_libs["$pkg_key"]=1
+        libToInstall+=("$pkg_key")
+    fi
 }
 
 get_version_from_filter() {
@@ -342,11 +567,11 @@ get_version_from_filter() {
     local pkg_list="$2"
     local pkg
 
-    IFS=',' read -ra pkgs <<< "$pkg_list"
+    pkg_list="${pkg_list//,/ }"
 
-    for pkg in "${pkgs[@]}"; do
-        if [[ $pkg == "$pkg_name"==* ]]; then
-            pkg=${pkg#"$pkg_name"==}
+    for pkg in $pkg_list; do
+        if [[ "$pkg" == "$pkg_name=="* ]]; then
+            pkg="${pkg#"$pkg_name"==}"
             echo "${pkg%%+*}"
             return 0
         fi
@@ -357,9 +582,12 @@ get_version_from_filter() {
 
 find_key_by_group() {
     local group="$1"
+    local array_name="${2:-libToInstall}"
     local key
 
-    for key in "${libToInstall[@]}"; do
+    declare -n array="$array_name"
+
+    for key in "${array[@]}"; do
         if [[ "$key" == "$group"-* ]]; then
             echo "$key"
             return 0
@@ -442,48 +670,156 @@ log raw "$0 $*"
 
 positional=() 
 
-for arg in "$@"; do
+
+# Initialisation
+positional=()
+forceReinstall=0
+forceDownload=0
+debug=0
+autoRemove=0
+
+# Parsing des arguments
+while [[ $# -gt 0 ]]; do
+    arg="$1"
+
     case "$arg" in
-    -h* | --help)
-        usage
-        leave 0 ;;
-     -l* | --list)
-        list
-        leave 0 ;;
-    -p*=* | --prefix=*) prefix=`echo $arg | sed 's/.*=//'`; shift ;;
-    -system=* | --system=*) system=`echo $arg | sed 's/.*=//' | awk '{print tolower($0)}'`; shift ;;
-    -compiler=* | --compiler=*) compiler=`echo $arg | sed 's/.*=//' | awk '{print tolower($0)}'`; shift ;;
-    -mpi=* | --mpi=*) mpi=`echo $arg | sed 's/.*=//' | awk '{print tolower($0)}'`; shift ;;
-    -mpi-version=* | --mpi-version=*) mpiVersion=`echo $arg | sed 's/.*=//' | awk '{print tolower($0)}'`; shift ;;
-    -python-version=* | --python-version=*) pythonVersion=`echo $arg | sed 's/.*=//' | awk '{print tolower($0)}'`; shift ;;   
-    -module-dir=* | --module-dir=*) moduleDir=`echo $arg | sed 's/.*=//'`; shift ;; 
-    -filter=* | --filter=*) 
-        log fail "--filter argument not exists anymore, please use $0 install filter_name | package_name"
-        leave 1 ; shift ;;   
-    -mode=* | --mode=*) mode=`echo $arg | sed 's/.*=//'`; shift ;;
-    -force-download=* | --force-download=*) forceDownload=`echo $arg | sed 's/.*=//'`; shift ;;     
-    -force-reinstall=* | --force-reinstall=*) forceReinstall=`echo $arg | sed 's/.*=//'`; shift ;;     
-    -show-old-version=* | --show-old-version=*) oldVersion=`echo $arg | sed 's/.*=//' | awk '{print tolower($0)}'`; shift ;;
-    -auto-remove=* | --auto-remove=*) autoRemove=`echo $arg | sed 's/.*=//' | awk '{print tolower($0)}'`; shift ;;
-    -auto-install-mandatory=* | --auto-install-mandatory=* | -mandatory=* | --mandatory=* ) autoInstallMandatory=`echo $arg | sed 's/.*=//' | awk '{print tolower($0)}'`; shift ;;
-    -debug=* | --debug=* ) debug=`echo $arg | sed 's/.*=//' | awk '{print tolower($0)}'`; shift ;;
-    *)
-        positional+=("$arg")
-        ;;           
+
+        -h* | --help)
+            usage
+            leave 0
+            ;;
+
+        -l* | --list)
+            list
+            leave 0
+            ;;
+
+        -p*=* | --prefix=*)
+            prefix="${arg#*=}"
+            shift
+            ;;
+
+        -system=* | --system=*)
+            system="$(echo "${arg#*=}" | awk '{print tolower($0)}')"
+            shift
+            ;;
+
+        -compiler=* | --compiler=*)
+            compiler="$(echo "${arg#*=}" | awk '{print tolower($0)}')"
+            shift
+            ;;
+
+        -mpi=* | --mpi=*)
+            mpi="$(echo "${arg#*=}" | awk '{print tolower($0)}')"
+            shift
+            ;;
+
+        -mpi-version=* | --mpi-version=*)
+            mpiVersion="$(echo "${arg#*=}" | awk '{print tolower($0)}')"
+            shift
+            ;;
+
+        -python-version=* | --python-version=*)
+            pythonVersion="$(echo "${arg#*=}" | awk '{print tolower($0)}')"
+            shift
+            ;;
+
+        -module-dir=* | --module-dir=*)
+            moduleDir="${arg#*=}"
+            shift
+            ;;
+
+        -filter=* | --filter=*)
+            log fail "--filter argument not exists anymore, please use $0 install package_name"
+            leave 1
+            ;;
+
+        -mode=* | --mode=*)
+            mode="${arg#*=}"
+            shift
+            ;;
+
+        -mode | --mode)
+            if [[ $# -ge 2 && "$2" != -* ]]; then
+                mode="$2"
+                shift 2
+            else
+                log fail "Error: --mode requires a value"
+                leave 1
+            fi
+            ;;
+
+        -force-download=* | --force-download=*)
+            forceDownload="${arg#*=}"
+            shift
+            ;;
+
+        -force-download | --force-download)
+            if [[ $# -ge 2 && "$2" != -* ]]; then
+                forceDownload="$2"
+                shift 2
+            else
+                log fail "Error: --force-download requires a value"
+                leave 1
+            fi
+            ;;
+
+        -reinstall | --reinstall)
+            forceReinstall=1
+            shift
+            ;;
+
+        --force-reinstall=*)
+            forceReinstall="${arg#*=}"
+            shift
+            ;;
+
+        -auto-remove=* | --auto-remove=*)
+            autoRemove="$(echo "${arg#*=}" | awk '{print tolower($0)}')"
+            shift
+            ;;
+
+        -auto-remove | --auto-remove)
+            if [[ $# -ge 2 && "$2" != -* ]]; then
+                autoRemove="$(echo "$2" | awk '{print tolower($0)}')"
+                shift 2
+            else
+                log fail "Error: --auto-remove requires a value"
+                leave 1
+            fi
+            ;;
+
+        -debug | --debug)
+            debug=1
+            shift
+            ;;
+
+        --debug=*)
+            debug="${arg#*=}"
+            shift
+            ;;
+
+        *)
+            positional+=("$arg")
+            shift
+            ;;
+
     esac
 done
 
+
 action="${positional[0]}"
 package="${positional[1]}"
+
 
 # Test l'action
  if [[ -z "$action" ]]; then
     log fail "Error: no action specified"
     #echo "Usage: $0 [options] <action> [package]"
     leave 1
-elif [[ "$action" != "install" ]]; then
-    log fail "Only install action is available yet"
-    #echo "Usage: $0 [options] install [package]"
+elif [[ "$action" != "install" && "$action" != "remove" ]]; then
+    log fail "Unsupported action: '$action'. Use 'install' or 'remove'"
+    # echo "Usage: $0 [options] <action> [package]"
     leave 1
 fi
 
@@ -623,44 +959,6 @@ else
 fi
 log info "Auto-remove is set to $autoRemove"
 
-# 4.5 Automatic installation of mandatory libraires
-if  [ "${forceReinstall}" == "1" ]; then
-	log warn "When using --force-reinstall=1, --auto-install-mandatory is set to 0"
-	autoInstallMandatory=0	
-elif [ "${mode}" == "manual" ]; then
-	log warn "When using --mode=manual,  --auto-instal-mandatory is set to 0"
-	autoInstallMandatory=0
-elif [ -z "$autoInstallMandatory" ]; then
-	autoInstallMandatory=1
-elif [ "${autoInstallMandatory}" == "0" ]; then
-	autoInstallMandatory=0
-elif  [ "${autoInstallMandatory}" == "1" ]; then
-	autoInstallMandatory=1
-else
-	log fail "Unable to decode boolean for argument auto-install-mandatory or mandatory : '${autoInstallMandatory}'" 
-	leave 1
-fi
-log info "Automatic installation of mandatory libraries is set to $autoInstallMandatory"
-
-# 4.6 Ancienne version
-if [ -z "$oldVersion" ]; then
-	showOldVersion=0
-elif [ "${oldVersion}" == "0" ]; then
-	showOldVersion=0
-elif  [ "${oldVersion}" == "1" ]; then
-	showOldVersion=1
-else
-	log fail "Unable to decode boolean for old version ${oldVersion}" 
-	leave 1
-fi
-# Si un filtre est selectionné
-if [ ! -z "$selectedFilter" ]
-then	
-	showOldVersion=1
-	log info "When using a filter, show old version is set to $showOldVersion"
-else
-	log info "Show old version is set to $showOldVersion"
-fi
 
 # 5. Chargement des logiciels
 declare -A groupname
@@ -685,11 +983,16 @@ declare -A patch_04
 declare -A patchfile_04
 declare -A builder
 declare -A dependencies
+declare -A dependencies_module
 declare -A dirinstall
 declare -A args
 declare -A dirmodule
+declare -A modulefilename
 declare -A modulefile
-declare -A pkg_key
+declare -A map_pkg_key
+libToInstall=()
+declare -A visited_packages=()
+declare -A seen_libs=()
 
 for f in `find $basedir/include/group/ -regextype egrep -regex '.*/([1-9]|[0-9]{3}).*.sh'`; do   
     maxGroup=$((maxGroup+1))  
@@ -698,131 +1001,14 @@ done
 
 build_index
 
-# 5. Tester le filtre
-if [[ -v "filters[$package]" ]]; then
-	filter_string=$(
-	  echo "${filters["$package"]}" |
-	  sed '/^\s*$/d' |
-	  paste -sd, -
-	)
-
-elif keys=$(get_keys "$package"); then
-    filter_string=$package      
+# 5. Rechercher la lib
+if pkg_key=$(get_package_key "$package"); then   
+    filter_string=${dependencies[$pkg_key]}
 else
-	log fail "The filter '$package' doesn't exists. Please check available filters with the option --list" 
+	log fail "The package '$package' is not found in the available packages supported by PAGURE. Please contact the support to add it" 
 	leave 1	
 fi
 
-# Get the corresponding keys
-IFS=$'\n' read -r -d '' -a libToInstall < <(
-    get_keys "$filter_string"
-    printf '\0'
-)
-
-#for key in "${!libToInstall[@]}"; do
-#   echo "$key => ${libToInstall[$key]}"
-#done 
-
-if [ -z "$mpi" ]; then
-
-    # We detect the MPI lib from the filter	 
-    if filterMpiVersion=$(get_version_from_filter openmpi "$filter_string"); then
-        mpi="openmpi"		
-    elif filterMpiVersion=$(get_version_from_filter mpich "$filter_string}"); then
-       mpi="mpich"		
-    fi
-
-    if [ -z "$mpiVersion" ]; then    
-        mpiVersion=$filterMpiVersion
-    fi	   	
-    
-fi
-
-if [ -z "$pythonVersion" ]; then
-    # We detect the Python version from the filter	 
-    pythonVersion=$(get_version_from_filter python "$filter_string}")	 	
-fi
-
-
-# 6. Tester la version de Python
-installedPython=0
-if [ -z "$pythonVersion" ]; then
-	if ! hash python 2>/dev/null; then        
-		log warn "No Python interpreter" 
-		pythonInterpreter="none"	    
-	else	
-		python --version &> version_test
-		pythonVersion=$(cat version_test | sed -n 's/^[A-Z][a-z]*\s\([0-9]\.[0-9]*\).*/\1/p')
-		rm -f version_test
-		pythonInterpreter=python${pythonVersion}
-		installedPython=1
-        pythonlib="py$(echo $pythonVersion | tr -d . | cut -c1-3)"
-		log info "Python interpreter is set to $pythonInterpreter"
-	fi
-
-elif hash python${pythonVersion} 2>/dev/null
-then    
-	pythonInterpreter=python${pythonVersion}
-	installedPython=1
-    pythonlib="py$(echo $pythonVersion | tr -d . | cut -c1-3)"
-	log info "Python interpreter is set to $pythonInterpreter"	
-
-    if  [[ ! " ${libToInstall[@]} " =~ [[:space:]]1-*[[:space:]] ]]; then
-        # On a détecté un python qui ne provient pas de PAGURE, on supprime l'installation du Python       
-        for i in "${!libToInstall[@]}"; do          
-            if [[ " ${libToInstall[i]} " =~ [[:space:]]1-1[[:space:]] ]] || [[ " ${libToInstall[i]} " =~ [[:space:]]1-2[[:space:]] ]] || [[ " ${libToInstall[i]} " =~ [[:space:]]1-3[[:space:]] ]]; then             
-              unset 'libToInstall[i]'
-            fi
-        done 
-        if [ $debug == "1" ]; then  
-			log debug "We detect a previous installation of 'python${pythonVersion}' so we removed its installation"
-		fi       
-	fi    
-else
-	original_python_key=$(find_key_by_group 1)
-        new_python_key=$(get_package_keys "python==$pythonVersion")
-
-    if [[ $installedPython -eq 0 ]] && package_exists "python==$pythonVersion" && [[ "$original_mpi_key" != "$new_mpi_key" ]]; then
-        # On a détecté un python différent de celui spécifié initialement, on remplace la version de Python
-        replace_key "$original_python_key" "$new_python_key"
-    elif [[ $installedPython -eq 0 ]] && ( ! package_exists "python==$pythonVersion" || [[ "$original_mpi_key" != "$new_mpi_key" ]] ); then
-        log fail "'python==$pythonVersion' is not installed and we can't install it with PAGURE. Please install it before or load the appropriate module."
-            leave 1
-    fi
-
-    pythonInterpreter=python${pythonVersion}
-    pythonlib="py$(echo $pythonVersion | tr -d . | cut -c1-3)"
-    log info "Python interpreter is set to $pythonInterpreter"
-fi
-
-# 7. Installation des paquets système
-if [ ! "$systemOS" == "cluster" ] && [ ! "$mode" == "docker" ]
-then
-	log raw "......................"
-	while true; do
-		read -p "Do you wish to install system packages (root acces is required) ? (y/n)" yn
-		case $yn in
-		        [Yy]* )
-	log step "Install System packages (root acces is required)"
-	
-	if [ -f "$basedir/include/group/0-system-$systemOS.sh" ] ; then
-		source $basedir/include/group/0-system-$systemOS.sh
-	else
-		log fail "Unable to find the specific file for $systemOS" 
-		leave 1
-	fi
-
-	log 0 "Install System packages"
-	break;;
-		        [Nn]* )
-		        log skip "We skip the system packages installation"
-		        break ;;
-		        *) echo "Please answer yes or no." ;;
-		esac
-	done	
-fi
-
-log raw "......................"
 # 8. Récupérer la version du compilateur
 if [ -z "$compiler" ] || [ ! -z "$compiler" -a "$compiler" == "gnu" ]
 then
@@ -831,9 +1017,9 @@ then
 		leave 1
 	fi
 	CC_VERSION=$(gcc --version | sed -n 's/^.*\s\([0-9]*\)\.\([0-9]*\)[\.0-9]*[\s]*.*/\1.\2/p')
-        CXX_VERSION=$(g++ --version | sed -n 's/^.*\s\([0-9]*\)\.\([0-9]*\)[\.0-9]*[\s]*.*/\1.\2/p')
-        FC_VERSION=$(gfortran --version | sed -n 's/^.*\s\([0-9]*\)\.\([0-9]*\)[\.0-9]*[\s]*.*/\1.\2/p')  
-        compiler="gnu"
+    CXX_VERSION=$(g++ --version | sed -n 's/^.*\s\([0-9]*\)\.\([0-9]*\)[\.0-9]*[\s]*.*/\1.\2/p')
+    FC_VERSION=$(gfortran --version | sed -n 's/^.*\s\([0-9]*\)\.\([0-9]*\)[\.0-9]*[\s]*.*/\1.\2/p')  
+    compiler="gnu"
 	compilo=gcc${CC_VERSION//.}
 	export CC=gcc
 	export CXX=g++
@@ -874,45 +1060,115 @@ if [[ $compiler == "gnu" ]] && [[ $(vercomp ${CC_VERSION} 10.0) != 2 ]]; then # 
 	export FCFLAGS="-fallow-argument-mismatch"	
 fi
 
-# 9. Tester la version du MPI
+# Resolve dependencies
+declare -a initial_deps
+IFS=$' \t\n' read -ra initial_deps <<< "${dependencies[$pkg_key]}"
+
+# On vérifie le MPI
 installedMPI=0
 if [ -z "$mpi" ]; then
-	mpilib="none" 
+
+   if original_mpi_key=$(get_group_dependencies 4) ||
+   [[ "${dependencies[$pkg_key]}" == *__MPI_DEP__* ]]; then
+
+        # On doit installer un MPI
+        if [[ -z "$original_mpi_key" ]]; then
+            # Aucun MPI n'est sélectioné dans les dépendances, on installe openmpi
+            original_mpi_key=$(get_package_key "openmpi")
+        fi
+
+        mpi=${name[$original_mpi_key]} 
+      
+        if [ -z "$mpiVersion" ]; then    
+            mpiVersion=${version[$original_mpi_key]}
+            mpiOptions=${options[$original_mpi_key]}
+        fi 
+
+        mpiSuffix=""
+        [[ -n "$mpiVersion" ]] && mpiSuffix="==$mpiVersion$mpiOptions"
+        mpidep=$mpi$mpiSuffix  
+
+        if [ "$mpi" == "openmpi" ] ; then
+            mpilib="openmpi$(echo $mpiVersion | tr -d . | cut -c1-3)"
+	        export MPICC=mpicc
+	        export MPIF77=mpif90
+	        export MPIFC=mpif90
+	        export MPIF90=mpif90
+	        export MPICXX=mpic++
+
+        elif [ "$mpi" == "mpich" ] ; then
+            mpilib="mpich$(echo $mpiVersion | tr -d . | cut -c1-3)"
+	        export MPICC=mpicc
+	        export MPIF77=mpif90
+	        export MPIFC=mpif90
+	        export MPIF90=mpif90
+	        export MPICXX=mpic++
+	        
+	        unset F90 
+	        unset F90FLAGS	
+        fi
+    
+    else
+        mpilib="none" 
+        mpidep=""
+    fi
+
 elif [ "$mpi" == "openmpi" ]; then
 
     if [ -x "$(command -v mpicc)" ] ; then
     	installedMPI=1
     	mpiVersion=$(mpirun --version | grep 'Open MPI' | sed 's/^.*\s\([0-9\.]*\)/\1/g') 
-    	
-        if original_mpi_key=$(find_key_by_group 4); then
-		    # On a détecté une lib MPI déjà installé, on supprime l'installation du MPI 
-            remove_key "$original_mpi_key"		    
-		    if [ $debug == "1" ]; then  
-			    log debug "We detect a previous installation of OpenMPI ${mpiVersion} so we removed its installation"
-		    fi 
-        fi
-    elif [ -z "$mpiVersion" ]; then
-        mpiVersion=1.10.7
-	    log warn "No MPI version was specified with --mpi-version argument. Default selected version is 1.10.7" 	   
+        mpiSuffix=""
+        [[ -n "$mpiVersion" ]] && mpiSuffix="==$mpiVersion$mpiOptions"
+        mpidep=""	
+
+	    if [ $debug == "1" ]; then  
+		    log debug "We detect a previous installation of OpenMPI"
+	    fi
+
+        mpilib="openmpi$(echo $mpiVersion | tr -d . | cut -c1-3)"
+	    export MPICC=mpicc
+	    export MPIF77=mpif90
+	    export MPIFC=mpif90
+	    export MPIF90=mpif90
+	    export MPICXX=mpic++
+
+     elif original_mpi_key=$(get_group_dependencies 4) ||
+        [[ "${dependencies[$pkg_key]}" == *__MPI_DEP__* ]]; then        
+
+        # On doit installer un MPI
+        if [[ -z "$original_mpi_key" ]]; then
+            # Aucun MPI n'est sélectioné dans les dépendances, on installe openmpi
+            original_mpi_key=$(get_package_key "openmpi")
+       elif [[ "${name[$original_mpi_key]}" != "$mpi" ||
+        ( -n "$mpiVersion" && "${version[$original_mpi_key]}" != "$mpiVersion" ) ]]; then
+            # We detect a different MPI provider
+            new_mpiSuffix=""
+            [[ -n "$mpiVersion" ]] && new_mpiSuffix="==$mpiVersion"
+            new_mpi_key=$(get_package_key "$mpi$new_mpiSuffix")
+            for i in "${!initial_deps[@]}"; do
+                [[ "${initial_deps[$i]}" == "${name[$original_mpi_key]}" ]] && initial_deps[$i]="$mpi$new_mpiSuffix"
+            done         
+            original_mpi_key=$new_mpi_key
+        fi 
+       
+        mpiVersion=${version[$original_mpi_key]}
+        mpiOptions=${options[$original_mpi_key]}
+        mpiSuffix=""
+        [[ -n "$mpiVersion" ]] && mpiSuffix="==$mpiVersion$mpiOptions"
+        mpidep=$mpi$mpiSuffix   
+
+        mpilib="openmpi$(echo $mpiVersion | tr -d . | cut -c1-3)"
+	    export MPICC=mpicc
+	    export MPIF77=mpif90
+	    export MPIFC=mpif90
+	    export MPIF90=mpif90
+	    export MPICXX=mpic++    
+    else
+        log warn "You select mpi with Openmpi but OpenMPI is not required for the package"
+        mpilib="none" 
+        mpidep=""
     fi 
-
-    original_mpi_key=$(find_key_by_group 4)   
-    new_mpi_key=$(get_package_keys "$mpi==$mpiVersion")    
-
-    if [[ $installedMPI -eq 0 ]] && package_exists "$mpi==$mpiVersion" && [[ "$original_mpi_key" != "$new_mpi_key" ]]; then
-        # On a détecté une lib MPI différente de celle spécifiée initialement, on remplace la lib MPI
-        replace_key "$original_mpi_key" "$new_mpi_key"	                     
-    elif [[ $installedMPI -eq 0 ]] && ( ! package_exists "$mpi==$mpiVersion" || [[ "$original_mpi_key" != "$new_mpi_key" ]] ); then    
-        log fail "'$mpi==$mpiVersion' is not installed and we can't install it with PAGURE. Please install it before or load the appropriate module." 
-	    leave 1   
-    fi 
-
-	mpilib="openmpi$(echo $mpiVersion | tr -d . | cut -c1-3)"
-	export MPICC=mpicc
-	export MPIF77=mpif90
-	export MPIFC=mpif90
-	export MPIF90=mpif90
-	export MPICXX=mpic++
 
 elif [ "$mpi" == "intelmpi" ] ; then        
 
@@ -923,15 +1179,8 @@ elif [ "$mpi" == "intelmpi" ] ; then
     
     installedMPI=1 
     mpiVersion=$(mpirun --version | grep ^Intel | sed 's/^.*Version\s\([0-9\.]*\)\s.*/\1/g') 
+    mpidep=""
     log warn "When using Intel MPI, --mpi-version argument is ignored. Detected version is $mpiVersion" 
-
-    if original_mpi_key=$(find_key_by_group 4); then
-        # On a détecté une lib MPI déjà installé, on supprime l'installation du MPI 
-        remove_key "$original_mpi_key"
-        if [ $debug == "1" ]; then
-                log debug "We detect a previous installation of OpenMPI ${mpiVersion} so we removed its installation"
-        fi
-    fi	
 
 	mpilib="intel$(echo $mpiVersion | tr -d . | cut -c1-4)"
 	export MPICC=mpiicc
@@ -945,54 +1194,248 @@ elif [ "$mpi" == "mpich" ] ; then
      if [ -x "$(command -v mpicc)" ] ; then
     	installedMPI=1
     	mpiVersion=$(mpirun --version | grep 'MPICH' | sed 's/^.*\s\([0-9\.]*\)/\1/g') 
-    	
-        if original_mpi_key=$(find_key_by_group 4); then
-		    # On a détecté une lib MPI déjà installé, on supprime l'installation du MPI 
-            remove_key "$original_mpi_key"		    
-		    if [ $debug == "1" ]; then  
-			    log debug "We detect a previous installation of OpenMPI ${mpiVersion} so we removed its installation"
-		    fi 
-        fi
-    elif [ -z "$mpiVersion" ]; then
-        mpiVersion=3.2.1
-	    log warn "No MPI version was specified with --mpi-version argument. Default selected version is 1.10.7" 	   
+        mpiSuffix=""
+        [[ -n "$mpiVersion" ]] && mpiSuffix="==$mpiVersion$mpiOptions"    
+        mpidep=""	
+
+	    if [ $debug == "1" ]; then  
+		    log debug "We detect a previous installation of MPICH"
+	    fi
+
+        mpilib="mpich$(echo $mpiVersion | tr -d . | cut -c1-3)"
+	    export MPICC=mpicc
+	    export MPIF77=mpif90
+	    export MPIFC=mpif90
+	    export MPIF90=mpif90
+	    export MPICXX=mpic++
+	    
+	    unset F90 
+	    unset F90FLAGS	
+
+     elif original_mpi_key=$(get_group_dependencies 4) ||
+        [[ "${dependencies[$pkg_key]}" == *__MPI_DEP__* ]]; then
+
+        # On doit installer un MPICH
+        if [[ -z "$original_mpi_key" ]]; then
+            # Aucun MPI n'est sélectioné dans les dépendances, on installe MPICH
+            original_mpi_key=$(get_package_key "mpich")
+        elif [[ "${name[$original_mpi_key]}" != "$mpi" ||
+        ( -n "$mpiVersion" && "${version[$original_mpi_key]}" != "$mpiVersion" ) ]]; then
+            # We detect a different MPI
+            new_mpiSuffix=""
+            [[ -n "$mpiVersion" ]] && new_mpiSuffix="==$mpiVersion"
+            new_mpi_key=$(get_package_key "$mpi$new_mpiSuffix")
+            for i in "${!initial_deps[@]}"; do
+                [[ "${initial_deps[$i]}" == "${name[$original_mpi_key]}" ]] && initial_deps[$i]="$mpi$new_mpiSuffix"
+            done           
+            original_mpi_key=$new_mpi_key
+        fi 
+       
+         
+        mpiVersion=${version[$original_mpi_key]}
+        mpiOptions=${options[$original_mpi_key]}
+        mpiSuffix=""
+        [[ -n "$mpiVersion" ]] && mpiSuffix="==$mpiVersion$mpiOptions"
+        mpidep=$mpi$mpiSuffix 
+
+	    mpilib="mpich$(echo $mpiVersion | tr -d . | cut -c1-3)"
+	    export MPICC=mpicc
+	    export MPIF77=mpif90
+	    export MPIFC=mpif90
+	    export MPIF90=mpif90
+	    export MPICXX=mpic++
+	    
+	    unset F90 
+	    unset F90FLAGS	
+    else
+        log warn "You select mpi with MPICH but OpenMPI is not required for the package"
+        mpilib="none" 
+        mpidep=""
     fi 
-      
-	original_mpi_key=$(find_key_by_group 4)
-    new_mpi_key=$(get_package_keys "$mpi==$mpiVersion")  
-
-    if [[ $installedMPI -eq 0 ]] && package_exists "$mpi==$mpiVersion" && [[ "$original_mpi_key" != "$new_mpi_key" ]]; then
-        # On a détecté une lib MPI différente de celle spécifiée initialement, on remplace la lib MPI
-        replace_key "$original_mpi_key" "$new_mpi_key"	                     
-    elif [[ $installedMPI -eq 0 ]] && ( ! package_exists "$mpi==$mpiVersion" ||     [[ "$original_mpi_key" != "$new_mpi_key" ]] ); then   
-        log fail "'$mpi==$mpiVersion' is not installed and we can't install it with PAGURE. Please install it before or load the appropriate module." 
-	    leave 1   
-    fi  
-
-	mpilib="mpich$(echo $mpiVersion | tr -d . | cut -c1-3)"
-	export MPICC=mpicc
-	export MPIF77=mpif90
-	export MPIFC=mpif90
-	export MPIF90=mpif90
-	export MPICXX=mpic++
-	
-	unset F90 
-	unset F90FLAGS	
 	
 else   
     log fail "Unable to decode argument '--mpi'. Accepted values : openmpi|intelmpi|mpich" 
 	leave 1	
 fi
 
-mpi_dep=""
 if [ "$mpilib" == "none" ]; then  
     log warn "No MPI library"  
 else
-    if [[ $installedMPI -eq 0 ]] && mpi_key=$(find_key_by_group 4); then 
-        mpi_dep=${dirmodule["$mpi_key"]//__COMPILO__/$compilo}/${version["$mpi_key"]}	
+    log info "MPI library is set to $mpilib"
+fi
+
+log raw "......................"
+
+if [[ "$action" == "remove" ]]; then
+
+    # 3. Récupérer l'index du package
+    index=$pkg_key
+ 
+	while true; do
+        read -r -p "Are you sure to remove ${name[$index]} ${version[$index]} ${options[$index]} ${details[$index]}? (y/n) " yn
+
+        case "$yn" in
+            [Yy]*)
+                break
+                ;;
+            [Nn]*)
+                log info "Operation was cancelled"
+                leave 0
+                ;;
+            *)
+                echo "Please answer yes or no."
+                ;;
+        esac
+    done
+
+    # On replace avec les valeurs dynamiques 
+    dirinstall["$index"]=${dirinstall["$index"]//__COMPILO__/$compilo}
+    dirinstall["$index"]=${dirinstall["$index"]//__MPI_LIB__/$mpilib}
+    dirinstall["$index"]=${dirinstall["$index"]//__PYTHON_VERSION__/$pythonVersion}
+    dirinstall["$index"]=${dirinstall["$index"]//__PYTHON_INTERPRETER__/$pythonInterpreter}
+    dirinstall["$index"]=${dirinstall["$index"]//__PYTHON_LIB__/$pythonlib}
+
+    dirmodule["$index"]=${dirmodule["$index"]//__COMPILO__/$compilo}
+    dirmodule["$index"]=${dirmodule["$index"]//__MPI_LIB__/$mpilib}
+    dirmodule["$index"]=${dirmodule["$index"]//__PYTHON_VERSION__/$pythonVersion}
+    dirmodule["$index"]=${dirmodule["$index"]//__PYTHON_INTERPRETER__/$pythonInterpreter}
+    dirmodule["$index"]=${dirmodule["$index"]//__PYTHON_LIB__/$pythonlib}    
+
+    # 4. Vérifier et supprimer le répertoire d'installation
+    if [[ -n "${dirinstall[$index]}" ]]; then
+        install_dir="$prefix/${dirinstall[$index]}"
+
+        log debug "Removing directory '$install_dir'"
+        rm -rf -- "$install_dir" || {
+            log fail "Unable to remove directory '$install_dir'"
+            leave 1
+        }
     fi
 
-    log info "MPI library is set to $mpilib"
+    # 5. Supprimer le fichier module s'il existe
+    module_file="$moduleDir/${dirmodule[$index]}/${modulefilename[$index]}"
+
+    if [[ -f "$module_file" ]]; then
+        log debug "Removing module file '$module_file'"
+        rm -f -- "$module_file" || {
+            log fail "Unable to remove module file '$module_file'"
+            leave 1
+        }
+    fi
+
+    log info "Package '${name["$index"]} ${version["$index"]} ${options["$index"]}' successfully removed."
+    leave 0
+
+fi
+
+log info "Resolving dependencies..."
+
+mapfile -t initial_keys < <(
+    for dependency in "${initial_deps[@]}"; do
+        get_package_key "${dependency//__MPI_DEP__/$mpidep}"
+    done
+)
+
+for dep_key in "${initial_keys[@]}"; do
+    [[ -z "$dep_key" ]] && continue
+
+    if ! get_dependencies_recursive "$dep_key"; then       
+        leave 1
+    fi
+
+    if [[ -z "${seen_libs[$dep_key]+x}" ]]; then
+        seen_libs["$dep_key"]=1
+        libToInstall+=("$dep_key")
+    fi
+
+    dependencies_module["$pkg_key"]+="${dirmodule[$dep_key]}/${modulefilename[$dep_key]} " 
+    
+done
+libToInstall+=("$pkg_key") 
+
+#for key in "${!libToInstall[@]}"; do
+#   echo "$key => ${libToInstall[$key]}"  
+#done 
+
+# Detection de Python
+installedPython=0
+if original_python_key=$(find_key_by_group 1); then
+    
+    # On a détecté un python à installer
+    pythonVersion=${version[$original_python_key]} 
+
+    if hash python 2>/dev/null; then
+		python --version &> version_test
+		installed_pythonVersion=$(cat version_test | sed -n 's/^[A-Z][a-z]*\s\([0-9]\.[0-9]*\).*/\1/p')
+		rm -f version_test
+
+        if [ "$installed_pythonVersion" == "$pythonVersion" ] ; then 
+            # On a détecté un python avec la même version installé, on supprime l installation
+            remove_key "$original_python_key"		    
+            if [ $debug == "1" ]; then  
+                log debug "We detect a previous installation of 'python${pythonVersion}' so we removed its installation"
+            fi 
+        fi
+
+		pythonInterpreter=python${pythonVersion}
+		installedPython=1
+        pythonlib="py$(echo $pythonVersion | tr -d . | cut -c1-3)"		
+
+    elif hash python${pythonVersion} 2>/dev/null
+    then    
+	    pythonInterpreter=python${pythonVersion}
+	    installedPython=1
+        pythonlib="py$(echo $pythonVersion | tr -d . | cut -c1-3)"	    
+       
+        # On a détecté un python avec la même version installé, on supprime l installation
+        remove_key "$original_python_key"		    
+        if [ $debug == "1" ]; then  
+            log debug "We detect a previous installation of 'python${pythonVersion}' so we removed its installation"
+        fi             
+    else	   
+        new_python_key=$(get_package_key "python==$pythonVersion")
+
+        if [[ $installedPython -eq 0 ]] && package_exists "python==$pythonVersion" && [[ "$original_mpi_key" != "$new_mpi_key" ]]; then
+            # On a détecté un python différent de celui spécifié initialement, on remplace la version de Python
+            replace_key "$original_python_key" "$new_python_key"
+        elif [[ $installedPython -eq 0 ]] && ( ! package_exists "python==$pythonVersion" || [[ "$original_mpi_key" != "$new_mpi_key" ]] ); then
+            log fail "'python==$pythonVersion' is not installed and we can't install it with PAGURE. Please install it before or load the appropriate module."
+            leave 1
+        fi
+
+        pythonInterpreter=python${pythonVersion}
+        pythonlib="py$(echo $pythonVersion | tr -d . | cut -c1-3)"        
+    fi
+
+    log info "Python interpreter is set to $pythonInterpreter"
+  
+fi 	 
+
+# 7. Installation des paquets système
+if [ ! "$systemOS" == "cluster" ] && [ ! "$mode" == "docker" ]
+then
+	log raw "......................"
+	while true; do
+		read -p "Do you wish to install system packages (root acces is required) ? (y/n)" yn
+		case $yn in
+		        [Yy]* )
+	log step "Install System packages (root acces is required)"
+	
+	if [ -f "$basedir/include/group/0-system-$systemOS.sh" ] ; then
+		source $basedir/include/group/0-system-$systemOS.sh
+	else
+		log fail "Unable to find the specific file for $systemOS" 
+		leave 1
+	fi
+
+	log 0 "Install System packages"
+	break;;
+		        [Nn]* )
+		        log skip "We skip the system packages installation"
+		        break ;;
+		        *) echo "Please answer yes or no." ;;
+		esac
+	done	
 fi
 
 log raw "......................"
@@ -1091,7 +1534,7 @@ then
 		if ! eval_dsl "${constraints["$element"]}"; then
 			log fail "Library '${name["$element"]}==${version["$element"]}' does not meet the requirements '$(humanize_condition "${constraints["$element"]}")'. Check the compiler / MPI lib / Python."
 			leave 1
-		fi	
+		fi	      
 						
 		log info "${name["$element"]} ${version["$element"]} ${options["$element"]} ${details["$element"]}"
 	done	
@@ -1108,7 +1551,7 @@ function install()
 		log raw "......................"
 		while true; do		
 			
-			if [[ $mode == "auto" || $mode == "docker" || $autoInstallMandatory == "1" && ! -z "${mandatory["$index"]}" && "${mandatory["$index"]}" == "1" ]]; then
+			if [[ $mode == "auto" || $mode == "docker" ]]; then
 				yn="y"
 			else
 				read -p "Do you wish to install ${name["$index"]} ${version["$index"]} ${details["$index"]} ? (y/n) " yn
@@ -1120,13 +1563,13 @@ function install()
 				# On vide les dépendances
 				exec_module "purge"
 
-                # On replace avec les valeurs dynamiques
-                dependencies["$index"]=${dependencies["$index"]//__COMPILO__/$compilo}
-                dependencies["$index"]=${dependencies["$index"]//__MPI_LIB__/$mpilib}
-                dependencies["$index"]=${dependencies["$index"]//__MPI_MODULE__/$mpi_dep}
-                dependencies["$index"]=${dependencies["$index"]//__PYTHON_VERSION__/$pythonVersion}
-                dependencies["$index"]=${dependencies["$index"]//__PYTHON_INTERPRETER__/$pythonInterpreter}
-                dependencies["$index"]=${dependencies["$index"]//__PYTHON_LIB__/$pythonlib} 
+                # On replace avec les valeurs dynamiques              
+                dependencies_module["$index"]=${dependencies_module["$index"]//__COMPILO__/$compilo}
+                dependencies_module["$index"]=${dependencies_module["$index"]//__MPI_LIB__/$mpilib}
+                dependencies_module["$index"]=${dependencies_module["$index"]//__MPI_MODULE__/$mpi_dep}
+                dependencies_module["$index"]=${dependencies_module["$index"]//__PYTHON_VERSION__/$pythonVersion}
+                dependencies_module["$index"]=${dependencies_module["$index"]//__PYTHON_INTERPRETER__/$pythonInterpreter}
+                dependencies_module["$index"]=${dependencies_module["$index"]//__PYTHON_LIB__/$pythonlib}                
 
                 configfile["$index"]=${configfile["$index"]//__COMPILO__/$compilo}
                 configfile["$index"]=${configfile["$index"]//__MPI_LIB__/$mpilib}
@@ -1158,11 +1601,25 @@ function install()
                 patch_04["$index"]=${patch_04["$index"]//__PYTHON_INTERPRETER__/$pythonInterpreter}
                 patch_04["$index"]=${patch_04["$index"]//__PYTHON_LIB__/$pythonlib} 
 
+                combined_key="$index-$compiler-$mpi"
+                compiler_key="$index-$compiler"
+                mpi_key="$index-$mpi"              
+
+                if [[ -n "$mpilib" && "$mpilib" != "none" && -n "${args[$combined_key]:-}" ]]; then
+                    args["$index"]="${args[$combined_key]}"
+                elif [[ -n "$mpilib" && "$mpilib" != "none" &&  -n "${args[$mpi_key]:-}" ]]; then
+                    args["$index"]="${args[$mpi_key]}"
+                elif [[ -n "${args[$compiler_key]:-}" ]]; then
+                    args["$index"]="${args[$compiler_key]}"              
+                else
+                    args["$index"]="${args[$index]:-}"
+                fi
+
                 args["$index"]=${args["$index"]//__COMPILO__/$compilo}
                 args["$index"]=${args["$index"]//__MPI_LIB__/$mpilib}
                 args["$index"]=${args["$index"]//__PYTHON_VERSION__/$pythonVersion}
                 args["$index"]=${args["$index"]//__PYTHON_INTERPRETER__/$pythonInterpreter}
-                args["$index"]=${args["$index"]//__PYTHON_LIB__/$pythonlib}                    
+                args["$index"]=${args["$index"]//__PYTHON_LIB__/$pythonlib}                                       
 
                 dirinstall["$index"]=${dirinstall["$index"]//__COMPILO__/$compilo}
                 dirinstall["$index"]=${dirinstall["$index"]//__MPI_LIB__/$mpilib}
@@ -1185,15 +1642,15 @@ function install()
                 if [ "$installedPython" == "1" ];  then
                     if  [[ ! " ${libToInstall[@]} " =~ [[:space:]]1-*[[:space:]] ]]; then
                         # On a détecté un python qui ne provient pas de PAGURE, on supprime la dep au module de PAGURE
-		                dependencies["$index"]=${dependencies["$index"]/python\/"$compilo"\/$pythonVersion/}
-                        dependencies["$index"]=${dependencies["$index"]/python-modules\/"$compilo"\/$pythonVersion/}
+		                dependencies_module["$index"]=${dependencies_module["$index"]/python\/"$compilo"\/$pythonVersion/}
+                        dependencies_module["$index"]=${dependencies_module["$index"]/python-modules\/"$compilo"\/$pythonVersion/}
             		fi                   
 
                 fi  	
 				
 				if [ "$systemOS" == "cluster" ] ; then					
 					# On ajoute les dépendances sauvegarder au lancement + les dépendances mise à jour avec les deps du cluster				
-					dependencies["$index"]=`echo $moduleList ${dependencies["$index"]}`												
+					dependencies_module["$index"]=`echo $moduleList ${dependencies_module["$index"]}`												
 				fi
 
 				# Si on a déjà un python installé										
@@ -1205,14 +1662,14 @@ function install()
 								
 					if [ "$libTest" == "1" ] ; then
 						# Il n'existe pas alors on le supprime des dépendances pour utiliser celui du système		
-						dependencies["$index"]=${dependencies["$index"]/python\/"$compilo"\/${pythonVersion}/}						
+						dependencies_module["$index"]=${dependencies_module["$index"]/python\/"$compilo"\/${pythonVersion}/}						
 					fi			
 				fi 
 
 				# On charge les dépendances               
-				if [[ ! -z "${dependencies["$index"]}" ]] ; then
+				if [[ ! -z "${dependencies_module["$index"]}" ]] ; then
                     # On charge chaque librairie une par une
-                    IFS=' ' read -r -a depToLoad <<< "${dependencies["$index"]}" 	
+                    IFS=' ' read -r -a depToLoad <<< "${dependencies_module["$index"]}" 	
                     for libToLoad in "${depToLoad[@]}"
                     do
                         exec_module "load $libToLoad"	                       
@@ -1263,9 +1720,15 @@ function install()
 
                     if [ -d "$prefix/${dirinstall["$index"]}" ] && [[ ${dirinstall["$index"]} != python-modules* ]] && [ $forceReinstall == "1" ]		
                     then                       
-                        log info "Remove previous version of ${name["$index"]} ${version["$index"]} ${details["$index"]}"	
-                        rm -rf $prefix/${dirinstall["$index"]} 2>&1 >&3 | tee -a $LOGFILE && leave
-                        rm -rf $moduleDir/${dirmodule["$index"]} 2>&1 >&3 | tee -a $LOGFILE && leave	
+                       
+                        if [[ -n "${dirinstall[$index]:-}" && -d "$prefix/${dirinstall[$index]}" ]]; then
+                            log info "Remove previous install of ${name["$index"]} ${version["$index"]} ${details["$index"]}"	
+                            rm -rf $prefix/${dirinstall["$index"]} 2>&1 >&3 | tee -a $LOGFILE && leave
+                        fi
+                        if [[ -n "${dirmodule[$index]:-}" && -d "$moduleDir/${dirmodule[$index]}" ]]; then
+                              log info "Remove previous modulefile of ${name["$index"]} ${version["$index"]} ${details["$index"]}"	
+                            rm -rf $moduleDir/${dirmodule["$index"]} 2>&1 >&3 | tee -a $LOGFILE && leave
+                        fi	
                     fi		
 
                     log info "Install ${name["$index"]} ${version["$index"]} ${details["$index"]}"
@@ -1275,6 +1738,7 @@ function install()
 
 					    cd $prefix/tgz
 
+                        # Download
 					    if [ ! -f "${filename["$index"]}" -a ! -d "${filename["$index"]}" -o $forceDownload == "1" ]; then 
 
 						    rm -f ${filename["$index"]}
@@ -1296,11 +1760,12 @@ function install()
 							    
 						    elif [[ ${url["$index"]} == "git clone"* ]] ; then                          
                                 ${url["$index"]} ${filename["$index"]} 2>&1 >&3 | tee -a $LOGFILE && leave
-                            else
+                            elif [[ -n "${url["$index"]:-}" ]]; then
 							    wget ${url["$index"]} 2>&1 >&3 | tee -a $LOGFILE && leave
 						    fi
 					    fi
 
+                        # Extract
 					    if [ -d "$prefix/src/${dirname["$index"]}" ] ; then rm -rf $prefix/src/${dirname["$index"]} ; fi
 
 					    if [[ ${filename["$index"]} == *.tar.gz || ${filename["$index"]} == *.tgz ]] 
@@ -1341,65 +1806,82 @@ function install()
                             # C'est un répertoire, on copie son contenu  
                             mkdir -p ../src/${dirname["$index"]}
 						    cp -r ${filename["$index"]}/* ../src/${dirname["$index"]}/.
-                        else
+                        elif [[ -n "${filename["$index"]:-}" ]]; then
 						    mkdir -p ../src/${dirname["$index"]}
 						    mv ${filename["$index"]} ../src/${dirname["$index"]}/.
 					    fi
 
-					    cd ../src/${dirname["$index"]}
+                        # Configuration
+                        if [[ -n "${dirname["$index"]:-}" ]]; then
 
-					    if [[ ! -z "${configfile["$index"]}" && ! -z "${configfilename["$index"]}" ]]
-					    then			
-						    echo $"${configfile["$index"]}" > ${configfilename["$index"]}		
-					    fi			
+					        cd ../src/${dirname["$index"]}
 
-					    if [[ -f "${patchfile_01["$index"]}" && ! -z "${patch_01["$index"]}" ]]
-					    then		
-						    echo $"${patch_01["$index"]}" > patch_to_apply.patch
-						    dos2unix ${patchfile_01["$index"]}
-						    patch -i patch_to_apply.patch ${patchfile_01["$index"]} 2>&1 >&3 | tee -a $LOGFILE && leave
-					    fi
-					    if [[ -f "${patchfile_02["$index"]}" && ! -z "${patch_02["$index"]}" ]]
-					    then			
-						    echo $"${patch_02["$index"]}" > patch_to_apply.patch
-						    dos2unix ${patchfile_02["$index"]}
-						    patch -i patch_to_apply.patch ${patchfile_02["$index"]} 2>&1 >&3 | tee -a $LOGFILE && leave
-					    fi
-					    if [[ -f "${patchfile_03["$index"]}" && ! -z "${patch_03["$index"]}" ]]
-					    then			
-						    echo $"${patch_03["$index"]}" > patch_to_apply.patch
-						    dos2unix ${patchfile_03["$index"]}
-						    patch -i patch_to_apply.patch ${patchfile_03["$index"]} 2>&1 >&3 | tee -a $LOGFILE && leave
-					    fi
-                        			if [[ -f "${patchfile_04["$index"]}" && ! -z "${patch_04["$index"]}" ]]
-					    then			
-						    echo $"${patch_04["$index"]}" > patch_to_apply.patch
-						    dos2unix ${patchfile_04["$index"]}
-						    patch -i patch_to_apply.patch ${patchfile_04["$index"]} 2>&1 >&3 | tee -a $LOGFILE && leave
-					    fi
+					        if [[ ! -z "${configfile["$index"]}" && ! -z "${configfilename["$index"]}" ]]
+					        then			
+						        echo $"${configfile["$index"]}" > ${configfilename["$index"]}		
+					        fi			
+
+					        if [[ -f "${patchfile_01["$index"]}" && ! -z "${patch_01["$index"]}" ]]
+					        then		
+						        echo $"${patch_01["$index"]}" > patch_to_apply.patch
+						        dos2unix ${patchfile_01["$index"]}
+						        patch -i patch_to_apply.patch ${patchfile_01["$index"]} 2>&1 >&3 | tee -a $LOGFILE && leave
+					        fi
+					        if [[ -f "${patchfile_02["$index"]}" && ! -z "${patch_02["$index"]}" ]]
+					        then			
+						        echo $"${patch_02["$index"]}" > patch_to_apply.patch
+						        dos2unix ${patchfile_02["$index"]}
+						        patch -i patch_to_apply.patch ${patchfile_02["$index"]} 2>&1 >&3 | tee -a $LOGFILE && leave
+					        fi
+					        if [[ -f "${patchfile_03["$index"]}" && ! -z "${patch_03["$index"]}" ]]
+					        then			
+						        echo $"${patch_03["$index"]}" > patch_to_apply.patch
+						        dos2unix ${patchfile_03["$index"]}
+						        patch -i patch_to_apply.patch ${patchfile_03["$index"]} 2>&1 >&3 | tee -a $LOGFILE && leave
+					        fi
+                            			if [[ -f "${patchfile_04["$index"]}" && ! -z "${patch_04["$index"]}" ]]
+					        then			
+						        echo $"${patch_04["$index"]}" > patch_to_apply.patch
+						        dos2unix ${patchfile_04["$index"]}
+						        patch -i patch_to_apply.patch ${patchfile_04["$index"]} 2>&1 >&3 | tee -a $LOGFILE && leave
+					        fi
+                        fi
 			        fi
 					
 					# Compilation #
-					if [ -f "$basedir/include/builder/${builder["$index"]}.sh" ] ; then
-						source $basedir/include/builder/${builder["$index"]}.sh
-					else
-						log fail "Unable to find the builder '${builder["$index"]}'."
-						leave 1
-					fi
+                    if [[ -n "${builder["$index"]:-}" ]]; then
+					    if [ -f "$basedir/include/builder/${builder["$index"]}.sh" ] ; then
+						    source $basedir/include/builder/${builder["$index"]}.sh
+					    else
+						    log fail "Unable to find the builder '${builder["$index"]}'."
+						    leave 1
+					    fi
+                    fi
+
+                   if [[ -n "${dirinstall[$index]}" && ( ! -d "$prefix/${dirinstall[$index]}" || -z "$(ls -A "$prefix/${dirinstall[$index]}" 2>/dev/null)" ) ]]; then
+                      log fail "Something was wrong during the installation because '$prefix/${dirinstall[$index]}' is empty."
+					  leave 1
+                   fi
 					
-					cd $prefix					
+					cd $prefix	                    				
 
 					if [[ ! -z "${modulefile["$index"]}" ]]
 					then
 						if [[ ! -d "$moduleDir/${dirmodule["$index"]}" ]] ; then
 							mkdir -p $moduleDir/${dirmodule["$index"]}	
 						fi 
+
+                        filtered_dependencies=$(
+                            tr ' ' '\n' <<< "${dependencies_module["$index"]}" |
+                            grep -vE '^cmake==[0-9]+(\.[0-9]+)*$' |
+                            paste -sd ' ' -
+                        )                        
 						
 						if [[ ${dirmodule["$index"]} == python-modules* ]]
 						then						                 
-						    echo $"${modulefile["$index"]/dependencies_modules/${dependencies["$index"]}}" > $moduleDir/${dirmodule["$index"]}/${pythonVersion}
+						    echo $"${modulefile["$index"]/dependencies_modules/$filtered_dependencies}" > $moduleDir/${dirmodule["$index"]}/${pythonVersion}
 						else                                      
-						    echo $"${modulefile["$index"]/dependencies_modules/${dependencies["$index"]}}" > $moduleDir/${dirmodule["$index"]}/${version["$index"]} 
+						    echo $"${modulefile["$index"]/dependencies_modules/$filtered_dependencies}" > $moduleDir/${dirmodule["$index"]}/${modulefilename["$index"]} 
 						fi
 					fi
 					
