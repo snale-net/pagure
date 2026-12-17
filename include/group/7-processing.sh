@@ -1406,7 +1406,7 @@ filename["$group-$index"]=gdal-3.12.1.tar.gz
 dirname["$group-$index"]=gdal-3.12.1
 builder["$group-$index"]="cmake"
 dependencies["$group-$index"]="cmake==3.31.8 zlib==1.2.11 hdf5==1.14.6 netcdf-c/hdf5.146==4.9.3 udunits==2.2.28 sqlite==3.36.0 proj==9.7.1 geos==3.14.1 tiff==4.4.0"
-args["$group-$index"]="-DPROJ_LIBRARY_RELEASE=$prefix/proj/__COMPILO__/9.7.1/lib/libproj.so -DTIFF_LIBRARY_RELEASE=$prefix/tiff/__COMPILO__/4.4.0/lib/libtiff.so"
+args["$group-$index"]="-DCMAKE_BUILD_TYPE=Release -DPROJ_LIBRARY_RELEASE=$prefix/proj/__COMPILO__/9.7.1/lib/libproj.so -DTIFF_LIBRARY_RELEASE=$prefix/tiff/__COMPILO__/4.4.0/lib/libtiff.so"
 dirinstall["$group-$index"]="${name["$group-$index"]}/__COMPILO__/${version["$group-$index"]}"
 dirmodule["$group-$index"]="${name["$group-$index"]}/__COMPILO__"
 modulefilename["$group-$index"]="${version["$group-$index"]}"
@@ -1429,6 +1429,7 @@ prepend-path LIBRARY_PATH $prefix/${dirinstall["$group-$index"]}/lib
 prepend-path C_INCLUDE_PATH $prefix/${dirinstall["$group-$index"]}/include
 prepend-path INCLUDE $prefix/${dirinstall["$group-$index"]}/include 
 prepend-path CPATH $prefix/${dirinstall["$group-$index"]}/include  
+setenv GDAL_DATA $prefix/${dirinstall["$group-$index"]}/share/gdal
 "
 
 # superlu 7.0.1
@@ -1538,6 +1539,77 @@ prepend-path C_INCLUDE_PATH $prefix/${dirinstall["$group-$index"]}/include
 prepend-path INCLUDE $prefix/${dirinstall["$group-$index"]}/include 
 prepend-path CPATH $prefix/${dirinstall["$group-$index"]}/include 
 setenv PETSC_DIR $prefix/${dirinstall["$group-$index"]}
+"
+
+# GDAL 3.13.4
+index=36
+name["$group-$index"]=gdal
+version["$group-$index"]=3.13.4
+details["$group-$index"]=""
+url["$group-$index"]="https://github.com/OSGeo/gdal/releases/download/v3.13.4/gdal-3.13.4.tar.gz"
+filename["$group-$index"]=gdal-3.13.4.tar.gz
+dirname["$group-$index"]=gdal-3.13.4
+builder["$group-$index"]="cmake"
+dependencies["$group-$index"]="cmake==3.31.8 zlib==1.2.11 hdf5==1.14.6 netcdf-c/hdf5.146==4.9.3 udunits==2.2.28 sqlite==3.36.0 proj==9.7.1 geos==3.14.1 tiff==4.4.0 lerc==4.3.1"
+args["$group-$index"]="-DCMAKE_BUILD_TYPE=Release -DTIFF_LIBRARY_RELEASE=$prefix/tiff/__COMPILO__/4.4.0/lib/libtiff.so -DGDAL_USE_PROJ=ON -DGDAL_USE_LERC=ON -DGDAL_USE_LERC_INTERNAL=OFF -DLERC_INCLUDE_DIR=$prefix/lerc/__COMPILO__/4.3.1/include -DLERC_LIBRARY=$prefix/lerc/__COMPILO__/4.3.1/lib/libLerc.so"
+dirinstall["$group-$index"]="${name["$group-$index"]}/__COMPILO__/${version["$group-$index"]}"
+dirmodule["$group-$index"]="${name["$group-$index"]}/__COMPILO__"
+modulefilename["$group-$index"]="${version["$group-$index"]}"
+modulefile["$group-$index"]="#%Module1.0
+proc ModulesHelp { } {
+global dotversion
+ 
+puts stderr \"\t$(tr '[:lower:]' '[:upper:]' <<< ${name["$group-$index"]:0:1})${name["$group-$index"]:1} ${version["$group-$index"]}\"
+}
+ 
+module-whatis \"$(tr '[:lower:]' '[:upper:]' <<< ${name["$group-$index"]:0:1})${name["$group-$index"]:1} ${version["$group-$index"]}\"
+
+# Dependencies
+module load dependencies_modules
+
+# Variables
+prepend-path PATH $prefix/${dirinstall["$group-$index"]}/bin
+prepend-path LD_LIBRARY_PATH $prefix/${dirinstall["$group-$index"]}/lib
+prepend-path LIBRARY_PATH $prefix/${dirinstall["$group-$index"]}/lib
+prepend-path C_INCLUDE_PATH $prefix/${dirinstall["$group-$index"]}/include
+prepend-path INCLUDE $prefix/${dirinstall["$group-$index"]}/include 
+prepend-path CPATH $prefix/${dirinstall["$group-$index"]}/include  
+setenv GDAL_DATA $prefix/${dirinstall["$group-$index"]}/share/gdal  
+"
+
+# Lerc 4.3.1
+index=37
+name["$group-$index"]=lerc
+version["$group-$index"]=4.3.1
+details["$group-$index"]=""
+url["$group-$index"]="https://github.com/Esri/lerc/archive/refs/tags/v4.3.1.tar.gz -O lerc-4.3.1.tar.gz"
+filename["$group-$index"]=lerc-4.3.1.tar.gz
+dirname["$group-$index"]=lerc-4.3.1
+builder["$group-$index"]="cmake"
+dependencies["$group-$index"]="cmake==3.31.8"
+args["$group-$index"]="-DBUILD_SHARED_LIBS=ON"
+dirinstall["$group-$index"]="${name["$group-$index"]}/__COMPILO__/${version["$group-$index"]}"
+dirmodule["$group-$index"]="${name["$group-$index"]}/__COMPILO__"
+modulefilename["$group-$index"]="${version["$group-$index"]}"
+modulefile["$group-$index"]="#%Module1.0
+proc ModulesHelp { } {
+global dotversion
+ 
+puts stderr \"\t$(tr '[:lower:]' '[:upper:]' <<< ${name["$group-$index"]:0:1})${name["$group-$index"]:1} ${version["$group-$index"]}\"
+}
+ 
+module-whatis \"$(tr '[:lower:]' '[:upper:]' <<< ${name["$group-$index"]:0:1})${name["$group-$index"]:1} ${version["$group-$index"]}\"
+
+# Dependencies
+module load dependencies_modules
+
+# Variables
+prepend-path PATH $prefix/${dirinstall["$group-$index"]}/bin
+prepend-path LD_LIBRARY_PATH $prefix/${dirinstall["$group-$index"]}/lib
+prepend-path LIBRARY_PATH $prefix/${dirinstall["$group-$index"]}/lib
+prepend-path C_INCLUDE_PATH $prefix/${dirinstall["$group-$index"]}/include
+prepend-path INCLUDE $prefix/${dirinstall["$group-$index"]}/include 
+prepend-path CPATH $prefix/${dirinstall["$group-$index"]}/include  
 "
 
 

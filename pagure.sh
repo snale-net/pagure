@@ -670,40 +670,147 @@ log raw "$0 $*"
 
 positional=() 
 
-for arg in "$@"; do
+
+# Initialisation
+positional=()
+forceReinstall=0
+forceDownload=0
+debug=0
+autoRemove=0
+
+# Parsing des arguments
+while [[ $# -gt 0 ]]; do
+    arg="$1"
+
     case "$arg" in
-    -h* | --help)
-        usage
-        leave 0 ;;
-     -l* | --list)
-        list
-        leave 0 ;;
-    -p*=* | --prefix=*) prefix=`echo $arg | sed 's/.*=//'`; shift ;;
-    -system=* | --system=*) system=`echo $arg | sed 's/.*=//' | awk '{print tolower($0)}'`; shift ;;
-    -compiler=* | --compiler=*) compiler=`echo $arg | sed 's/.*=//' | awk '{print tolower($0)}'`; shift ;;
-    -mpi=* | --mpi=*) mpi=`echo $arg | sed 's/.*=//' | awk '{print tolower($0)}'`; shift ;;
-    -mpi-version=* | --mpi-version=*) mpiVersion=`echo $arg | sed 's/.*=//' | awk '{print tolower($0)}'`; shift ;;
-    -python-version=* | --python-version=*) pythonVersion=`echo $arg | sed 's/.*=//' | awk '{print tolower($0)}'`; shift ;;   
-    -module-dir=* | --module-dir=*) moduleDir=`echo $arg | sed 's/.*=//'`; shift ;; 
-    -filter=* | --filter=*) 
-        log fail "--filter argument not exists anymore, please use $0 install package_name"
-        leave 1 ; shift ;;   
-    -mode=* | --mode=*) mode=`echo $arg | sed 's/.*=//'`; shift ;;
-    -force-download=* | --force-download=*) forceDownload=`echo $arg | sed 's/.*=//'`; shift ;;     
-    -force-reinstall | --force-reinstall)
-    forceReinstall=1 shift ;;
-    --force-reinstall=*)  forceReinstall="${arg#*=}" shift ;;    
-    -auto-remove=* | --auto-remove=*) autoRemove=`echo $arg | sed 's/.*=//' | awk '{print tolower($0)}'`; shift ;; 
-    -debug | --debug) debug=1 shift ;;
-    --debug=*) debug="${arg#*=}" shift ;;
-    *)
-        positional+=("$arg")
-        ;;           
+
+        -h* | --help)
+            usage
+            leave 0
+            ;;
+
+        -l* | --list)
+            list
+            leave 0
+            ;;
+
+        -p*=* | --prefix=*)
+            prefix="${arg#*=}"
+            shift
+            ;;
+
+        -system=* | --system=*)
+            system="$(echo "${arg#*=}" | awk '{print tolower($0)}')"
+            shift
+            ;;
+
+        -compiler=* | --compiler=*)
+            compiler="$(echo "${arg#*=}" | awk '{print tolower($0)}')"
+            shift
+            ;;
+
+        -mpi=* | --mpi=*)
+            mpi="$(echo "${arg#*=}" | awk '{print tolower($0)}')"
+            shift
+            ;;
+
+        -mpi-version=* | --mpi-version=*)
+            mpiVersion="$(echo "${arg#*=}" | awk '{print tolower($0)}')"
+            shift
+            ;;
+
+        -python-version=* | --python-version=*)
+            pythonVersion="$(echo "${arg#*=}" | awk '{print tolower($0)}')"
+            shift
+            ;;
+
+        -module-dir=* | --module-dir=*)
+            moduleDir="${arg#*=}"
+            shift
+            ;;
+
+        -filter=* | --filter=*)
+            log fail "--filter argument not exists anymore, please use $0 install package_name"
+            leave 1
+            ;;
+
+        -mode=* | --mode=*)
+            mode="${arg#*=}"
+            shift
+            ;;
+
+        -mode | --mode)
+            if [[ $# -ge 2 && "$2" != -* ]]; then
+                mode="$2"
+                shift 2
+            else
+                log fail "Error: --mode requires a value"
+                leave 1
+            fi
+            ;;
+
+        -force-download=* | --force-download=*)
+            forceDownload="${arg#*=}"
+            shift
+            ;;
+
+        -force-download | --force-download)
+            if [[ $# -ge 2 && "$2" != -* ]]; then
+                forceDownload="$2"
+                shift 2
+            else
+                log fail "Error: --force-download requires a value"
+                leave 1
+            fi
+            ;;
+
+        -reinstall | --reinstall)
+            forceReinstall=1
+            shift
+            ;;
+
+        --force-reinstall=*)
+            forceReinstall="${arg#*=}"
+            shift
+            ;;
+
+        -auto-remove=* | --auto-remove=*)
+            autoRemove="$(echo "${arg#*=}" | awk '{print tolower($0)}')"
+            shift
+            ;;
+
+        -auto-remove | --auto-remove)
+            if [[ $# -ge 2 && "$2" != -* ]]; then
+                autoRemove="$(echo "$2" | awk '{print tolower($0)}')"
+                shift 2
+            else
+                log fail "Error: --auto-remove requires a value"
+                leave 1
+            fi
+            ;;
+
+        -debug | --debug)
+            debug=1
+            shift
+            ;;
+
+        --debug=*)
+            debug="${arg#*=}"
+            shift
+            ;;
+
+        *)
+            positional+=("$arg")
+            shift
+            ;;
+
     esac
 done
 
+
 action="${positional[0]}"
 package="${positional[1]}"
+
 
 # Test l'action
  if [[ -z "$action" ]]; then
