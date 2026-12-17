@@ -110,7 +110,7 @@ url["$group-$index"]=http://download.osgeo.org/libtiff/tiff-4.4.0.tar.gz
 filename["$group-$index"]=tiff-4.4.0.tar.gz
 dirname["$group-$index"]=tiff-4.4.0
 builder["$group-$index"]="configure"
-dependencies["$group-$index"]=""
+dependencies["$group-$index"]="lerc==4.3.1"
 dirinstall["$group-$index"]="${name["$group-$index"]}/__COMPILO__/${version["$group-$index"]}"
 args["$group-$index"]=""
 dirmodule["$group-$index"]="${name["$group-$index"]}/__COMPILO__"
