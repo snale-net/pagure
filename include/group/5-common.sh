@@ -205,7 +205,7 @@ dirname["$group-$index"]=sqlite-autoconf-3360000
 builder["$group-$index"]="configure"
 dependencies["$group-$index"]=""
 dirinstall["$group-$index"]="${name["$group-$index"]}/__COMPILO__/${version["$group-$index"]}"
-args["$group-$index"]=""
+args["$group-$index"]="CPPFLAGS=\"-DSQLITE_ENABLE_COLUMN_METADATA\""
 dirmodule["$group-$index"]="${name["$group-$index"]}/__COMPILO__"
 modulefilename["$group-$index"]="${version["$group-$index"]}"
 modulefile["$group-$index"]="#%Module1.0                                                                                                                                                                                                                                 
